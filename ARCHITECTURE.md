@@ -7,6 +7,7 @@ How cython-lsp works, for changing it. `AGENTS.md` has the commands and rules.
 ```
 src/cython_lsp/
   server.py    LSP features (pygls), position encoding, diagnostics, entry point main()
+  lint.py      cython-lint, run as a subprocess on files as saved
   project.py   workspace files, module search paths, module/include/header lookup, index cache
   analysis.py  name resolution and every feature built on it (definition, hover, ...)
   cyindex.py   indexer for .pyx/.pxd/.pxi on Cython's parser
@@ -30,8 +31,17 @@ editors/zed    Rust (wasm) extension + tree-sitter-cython queries
 4. `server.py` turns targets into LSP locations. Most handlers run in pygls threads
    (`@server.thread()`); the workspace scan runs in its own thread after `initialized`.
 
-Initialization options: `python` (interpreter whose `sys.path` is searched) and
-`extraPaths`. Diagnostics are Cython syntax errors only, debounced per document.
+Initialization options: `python` (interpreter whose `sys.path` is searched), `extraPaths`
+and `lint` (default true).
+
+Diagnostics, debounced per document by `schedule_diagnostics`:
+- Cython syntax errors, from the newest index, on open and on every change.
+- cython-lint warnings (`lint.py`), on open and save only. cython-lint has no stdin mode
+  and runs pycodestyle on the file by name, so it needs the file as saved. It runs as
+  `python -m cython_lint.cython_lint <path>` with the server's own scripts folder first on
+  PATH (for `pycodestyle`), and reads the project's `[tool.cython-lint]` settings itself.
+  Results are kept per document until the next open or save; unused names get the
+  `Unnecessary` tag. At most `MAX_ISSUES` are reported per file.
 
 ## Data model (model.py)
 

@@ -90,6 +90,7 @@ async function start(): Promise<void> {
     initializationOptions: {
       python: python || undefined,
       extraPaths: cfg.get<string[]>('extraPaths', []).map(expand),
+      lint: cfg.get<boolean>('lint', true),
     },
     outputChannel: output,
   };
@@ -123,7 +124,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand('cython-lsp.restart', restart),
     vscode.commands.registerCommand('cython-lsp.showOutput', () => output.show()),
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (['server', 'python', 'extraPaths'].some((k) => e.affectsConfiguration(`cython-lsp.${k}`))) {
+      if (['server', 'python', 'extraPaths', 'lint'].some((k) => e.affectsConfiguration(`cython-lsp.${k}`))) {
         void restart();
       }
     }),

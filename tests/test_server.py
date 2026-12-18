@@ -49,6 +49,14 @@ class Client:
             if method is not None and msg.get("method") == method:
                 return msg["params"]
 
+    def diagnostics(self, uri, source, count=1):
+        """The next published diagnostics of ``uri`` with at least ``count`` from ``source``."""
+        while True:
+            params = self.wait(method="textDocument/publishDiagnostics")
+            found = [d for d in params["diagnostics"] if d.get("source") == source]
+            if params["uri"] == uri and len(found) >= count:
+                return found
+
     def close(self):
         self.send("shutdown", None)
         self.send("exit", None, request=False)
@@ -115,9 +123,33 @@ def test_stdio_utf16(tmp_path: Path):
             },
             request=False,
         )
-        diags = c.wait(method="textDocument/publishDiagnostics")
-        while not diags["diagnostics"]:
-            diags = c.wait(method="textDocument/publishDiagnostics")
-        assert diags["diagnostics"][0]["range"]["start"]["line"] == 5
+        errors = c.diagnostics(uri, "cython")
+        assert errors[0]["range"]["start"]["line"] == 5
+    finally:
+        c.close()
+
+
+def test_lint_on_open_and_save(tmp_path: Path):
+    path = tmp_path / "mod.pyx"
+    path.write_text("import os\n\ncdef int f(int x):\n    return x\n")
+    uri = path.as_uri()
+    c = Client(tmp_path)
+    try:
+        c.send(
+            "initialize",
+            {"processId": os.getpid(), "rootUri": tmp_path.as_uri(), "capabilities": {}},
+        )
+        c.send("initialized", {}, request=False)
+        doc = {"uri": uri, "languageId": "cython", "version": 1, "text": path.read_text()}
+        c.send("textDocument/didOpen", {"textDocument": doc}, request=False)
+        [unused] = c.diagnostics(uri, "cython-lint")
+        assert unused["message"] == "'os' imported but unused"
+        assert unused["range"]["start"] == {"line": 0, "character": 7}
+        assert unused["tags"] == [1]
+
+        path.write_text("import os\nimport sys\n\ncdef int f(int x):\n    return x\n")
+        c.send("textDocument/didSave", {"textDocument": {"uri": uri}}, request=False)
+        found = c.diagnostics(uri, "cython-lint", count=2)
+        assert [d["range"]["start"]["line"] for d in found] == [0, 1]
     finally:
         c.close()

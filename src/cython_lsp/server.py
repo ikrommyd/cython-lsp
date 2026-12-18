@@ -16,6 +16,7 @@ from pygls.uris import from_fs_path, to_fs_path
 
 from . import __version__
 from .analysis import KIND_LABEL, TOKEN_MODIFIERS, TOKEN_TYPES, Analyzer, FileRef, ModuleRef, Target
+from .lint import LintIssue, lint
 from .model import ModuleIndex, Symbol
 from .project import CYTHON_EXTS, Project, norm
 
@@ -62,7 +63,10 @@ class CythonServer(LanguageServer):
         super().__init__("cython-lsp", __version__)
         self.project: Project | None = None
         self.analyzer: Analyzer | None = None
+        self.lint_enabled = True
         self._timers: dict[str, threading.Timer] = {}
+        self._lint: dict[str, list[LintIssue]] = {}
+        self._lint_due: set[str] = set()
 
     def lines_of(self, path: str) -> list[str]:
         idx = self.project.index(path, fresh=True) if self.project else None
@@ -121,7 +125,11 @@ class CythonServer(LanguageServer):
         self.project.set_open(path, doc.version or 0, doc.source)
         return path, self.project.index(path, fresh=True)
 
-    def schedule_diagnostics(self, uri: str, delay: float) -> None:
+    def schedule_diagnostics(self, uri: str, delay: float, lint: bool = False) -> None:
+        """Publish diagnostics after ``delay``; with ``lint``, run cython-lint first,
+        on the file as saved."""
+        if lint and self.lint_enabled:
+            self._lint_due.add(uri)
         if (old := self._timers.pop(uri, None)) is not None:
             old.cancel()
         timer = threading.Timer(delay, self.publish_diagnostics, (uri,))
@@ -131,12 +139,15 @@ class CythonServer(LanguageServer):
 
     def publish_diagnostics(self, uri: str) -> None:
         try:
-            _, idx = self.document(uri)
+            path, idx = self.document(uri)
         except Exception:
             log.exception("diagnostics failed")
             return
-        if idx is None:
+        if path is None or idx is None:
             return
+        if uri in self._lint_due:
+            self._lint_due.discard(uri)
+            self._lint[uri] = lint(path)
         diagnostics = []
         for e in idx.errors:
             line = min(e.line, len(idx.lines) - 1)
@@ -150,8 +161,25 @@ class CythonServer(LanguageServer):
                     source="cython",
                 )
             )
+        for issue in self._lint.get(uri, ()):
+            diagnostics.append(self._lint_diagnostic(idx, issue))
         self.text_document_publish_diagnostics(
             T.PublishDiagnosticsParams(uri=uri, diagnostics=diagnostics)
+        )
+
+    def _lint_diagnostic(self, idx: ModuleIndex, issue: LintIssue) -> T.Diagnostic:
+        line = min(issue.line, len(idx.lines) - 1)
+        text = idx.lines[line]
+        col = min(issue.col, len(text))
+        word = re.match(r"\w+", text[col:])
+        length = len(text) - col if issue.code == "E501" or not word else word.end()
+        return T.Diagnostic(
+            range=self.span(idx.lines, line, col, max(length, 1)),
+            message=issue.message,
+            severity=T.DiagnosticSeverity.Warning,
+            code=issue.code,
+            source="cython-lint",
+            tags=[T.DiagnosticTag.Unnecessary] if issue.unused else None,
         )
 
 
@@ -171,6 +199,7 @@ def initialize(ls: CythonServer, params: T.InitializeParams) -> None:
         params.initialization_options if isinstance(params.initialization_options, dict) else {}
     )
     ls.project = Project(root, options.get("extraPaths") or (), options.get("python"))
+    ls.lint_enabled = options.get("lint", True) is not False
     ls.analyzer = Analyzer(ls.project)
     log.info("root %s, search paths %s", root, ls.project.search_paths)
 
@@ -188,7 +217,7 @@ def initialized(ls: CythonServer, params: T.InitializedParams) -> None:
 
 @server.feature(T.TEXT_DOCUMENT_DID_OPEN)
 def did_open(ls: CythonServer, params: T.DidOpenTextDocumentParams) -> None:
-    ls.schedule_diagnostics(params.text_document.uri, DIAGNOSTICS_DELAY["open"])
+    ls.schedule_diagnostics(params.text_document.uri, DIAGNOSTICS_DELAY["open"], lint=True)
 
 
 @server.feature(T.TEXT_DOCUMENT_DID_CHANGE)
@@ -198,7 +227,7 @@ def did_change(ls: CythonServer, params: T.DidChangeTextDocumentParams) -> None:
 
 @server.feature(T.TEXT_DOCUMENT_DID_SAVE)
 def did_save(ls: CythonServer, params: T.DidSaveTextDocumentParams) -> None:
-    ls.schedule_diagnostics(params.text_document.uri, DIAGNOSTICS_DELAY["save"])
+    ls.schedule_diagnostics(params.text_document.uri, DIAGNOSTICS_DELAY["save"], lint=True)
 
 
 @server.feature(T.TEXT_DOCUMENT_DID_CLOSE)
@@ -208,6 +237,8 @@ def did_close(ls: CythonServer, params: T.DidCloseTextDocumentParams) -> None:
         ls.project.set_closed(path)
     if (timer := ls._timers.pop(uri, None)) is not None:
         timer.cancel()
+    ls._lint.pop(uri, None)
+    ls._lint_due.discard(uri)
     ls.text_document_publish_diagnostics(T.PublishDiagnosticsParams(uri=uri, diagnostics=[]))
 
 

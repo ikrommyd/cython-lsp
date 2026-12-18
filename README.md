@@ -3,7 +3,10 @@
 A language server for Cython (`.pyx`, `.pxd`, `.pxi`), built on Cython's own parser.
 
 It provides go to definition (`.pyx` implementation) and declaration (`.pxd`), hover,
-references, completion, semantic highlighting, document/workspace symbols and syntax errors.
+references, completion, semantic highlighting, document/workspace symbols, syntax errors, and
+[cython-lint](https://github.com/MarcoGorelli/cython-lint) warnings when a file is opened or
+saved. cython-lint reads `[tool.cython-lint]` from your `pyproject.toml`; set the `lint`
+initialization option to `false` to turn it off.
 
 ## Install
 
@@ -30,7 +33,7 @@ code --install-extension cython-lsp.vsix
 ```
 
 Settings: `cython-lsp.server.path`, `cython-lsp.python` (it defaults to the interpreter
-selected in the Python extension) and `cython-lsp.extraPaths`. Disable other Cython
+selected in the Python extension), `cython-lsp.extraPaths` and `cython-lsp.lint`. Disable other Cython
 extensions, since they define the same language.
 
 ## Zed

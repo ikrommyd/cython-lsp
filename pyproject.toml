@@ -16,7 +16,12 @@ classifiers = [
     "Topic :: Software Development",
     "Topic :: Text Editors :: Integrated Development Environments (IDE)",
 ]
-dependencies = ["cython>=3.0", "lsprotocol>=2025.0.0", "pygls>=2.0"]
+dependencies = [
+    "cython>=3.0",
+    "cython-lint>=0.22.0",
+    "lsprotocol>=2025.0.0",
+    "pygls>=2.0",
+]
 
 [project.urls]
 Repository = "https://github.com/ikrommyd/cython-lsp"
