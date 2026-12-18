@@ -32,11 +32,11 @@ editors/zed    Rust (wasm) extension + tree-sitter-cython queries
    (`@server.thread()`); the workspace scan runs in its own thread after `initialized`.
 
 Initialization options: `python` (interpreter whose `sys.path` is searched), `extraPaths`
-and `lint` (default true).
+and `lint` (cython-lint, off unless `true`).
 
 Diagnostics, debounced per document by `schedule_diagnostics`:
 - Cython syntax errors, from the newest index, on open and on every change.
-- cython-lint warnings (`lint.py`), on open and save only. cython-lint has no stdin mode
+- cython-lint warnings (`lint.py`), on open and save only, when `lint` is on. cython-lint has no stdin mode
   and runs pycodestyle on the file by name, so it needs the file as saved. It runs as
   `python -m cython_lint.cython_lint <path>` with the server's own scripts folder first on
   PATH (for `pycodestyle`), and reads the project's `[tool.cython-lint]` settings itself.

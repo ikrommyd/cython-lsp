@@ -90,7 +90,7 @@ async function start(): Promise<void> {
     initializationOptions: {
       python: python || undefined,
       extraPaths: cfg.get<string[]>('extraPaths', []).map(expand),
-      lint: cfg.get<boolean>('lint', true),
+      lint: cfg.get<boolean>('lint', false),
     },
     outputChannel: output,
   };

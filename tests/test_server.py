@@ -50,12 +50,12 @@ class Client:
                 return msg["params"]
 
     def diagnostics(self, uri, source, count=1):
-        """The next published diagnostics of ``uri`` with at least ``count`` from ``source``."""
+        """The next diagnostics published for ``uri`` with at least ``count`` from ``source``."""
         while True:
             params = self.wait(method="textDocument/publishDiagnostics")
             found = [d for d in params["diagnostics"] if d.get("source") == source]
             if params["uri"] == uri and len(found) >= count:
-                return found
+                return params["diagnostics"]
 
     def close(self):
         self.send("shutdown", None)
@@ -68,7 +68,7 @@ def test_stdio_utf16(tmp_path: Path):
     (tmp_path / "mod.pyx").write_text("cdef int helper(int n):\n    return n\n")
     src = textwrap.dedent("""\
         from mod cimport helper
-
+        import os
         def f():
             s = "😀"; x = helper(1)
             return x
@@ -123,8 +123,9 @@ def test_stdio_utf16(tmp_path: Path):
             },
             request=False,
         )
-        errors = c.diagnostics(uri, "cython")
-        assert errors[0]["range"]["start"]["line"] == 5
+        published = c.diagnostics(uri, "cython")
+        assert published[0]["range"]["start"]["line"] == 5
+        assert {d["source"] for d in published} == {"cython"}
     finally:
         c.close()
 
@@ -135,10 +136,8 @@ def test_lint_on_open_and_save(tmp_path: Path):
     uri = path.as_uri()
     c = Client(tmp_path)
     try:
-        c.send(
-            "initialize",
-            {"processId": os.getpid(), "rootUri": tmp_path.as_uri(), "capabilities": {}},
-        )
+        init = {"processId": os.getpid(), "rootUri": tmp_path.as_uri(), "capabilities": {}}
+        c.send("initialize", {**init, "initializationOptions": {"lint": True}})
         c.send("initialized", {}, request=False)
         doc = {"uri": uri, "languageId": "cython", "version": 1, "text": path.read_text()}
         c.send("textDocument/didOpen", {"textDocument": doc}, request=False)

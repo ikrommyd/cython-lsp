@@ -3,10 +3,12 @@
 A language server for Cython (`.pyx`, `.pxd`, `.pxi`), built on Cython's own parser.
 
 It provides go to definition (`.pyx` implementation) and declaration (`.pxd`), hover,
-references, completion, semantic highlighting, document/workspace symbols, syntax errors, and
-[cython-lint](https://github.com/MarcoGorelli/cython-lint) warnings when a file is opened or
-saved. cython-lint reads `[tool.cython-lint]` from your `pyproject.toml`; set the `lint`
-initialization option to `false` to turn it off.
+references, completion, semantic highlighting, document/workspace symbols and syntax errors.
+
+It can also run [cython-lint](https://github.com/MarcoGorelli/cython-lint) when a file is
+opened or saved. This is off by default; turn it on with the `lint` initialization option,
+as shown for each editor below. cython-lint reads `[tool.cython-lint]` from your
+`pyproject.toml`.
 
 ## Install
 
@@ -33,7 +35,8 @@ code --install-extension cython-lsp.vsix
 ```
 
 Settings: `cython-lsp.server.path`, `cython-lsp.python` (it defaults to the interpreter
-selected in the Python extension), `cython-lsp.extraPaths` and `cython-lsp.lint`. Disable other Cython
+selected in the Python extension), `cython-lsp.extraPaths` and `cython-lsp.lint` (set it
+to `true` for cython-lint). Disable other Cython
 extensions, since they define the same language.
 
 ## Zed
@@ -50,7 +53,7 @@ this to `settings.json`:
   "languages": { "Cython": { "semantic_tokens": "combined" } },
   "lsp": {
     "cython-lsp": {
-      "initialization_options": { "python": "/path/to/env/bin/python" }
+      "initialization_options": { "python": "/path/to/env/bin/python", "lint": true }
     }
   }
 }
@@ -63,6 +66,7 @@ vim.lsp.config("cython_lsp", {
   cmd = { "cython-lsp" },
   filetypes = { "pyrex" },
   root_markers = { "pyproject.toml", "setup.py", ".git" },
+  init_options = { lint = true }, -- cython-lint on open and save
 })
 vim.lsp.enable("cython_lsp")
 ```

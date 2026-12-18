@@ -63,7 +63,7 @@ class CythonServer(LanguageServer):
         super().__init__("cython-lsp", __version__)
         self.project: Project | None = None
         self.analyzer: Analyzer | None = None
-        self.lint_enabled = True
+        self.lint_enabled = False
         self._timers: dict[str, threading.Timer] = {}
         self._lint: dict[str, list[LintIssue]] = {}
         self._lint_due: set[str] = set()
@@ -199,7 +199,7 @@ def initialize(ls: CythonServer, params: T.InitializeParams) -> None:
         params.initialization_options if isinstance(params.initialization_options, dict) else {}
     )
     ls.project = Project(root, options.get("extraPaths") or (), options.get("python"))
-    ls.lint_enabled = options.get("lint", True) is not False
+    ls.lint_enabled = options.get("lint") is True
     ls.analyzer = Analyzer(ls.project)
     log.info("root %s, search paths %s", root, ls.project.search_paths)
 

@@ -88,7 +88,7 @@
         },
         "cython-lsp.lint": {
           "type": "boolean",
-          "default": true,
+          "default": false,
           "markdownDescription": "Run [cython-lint](https://github.com/MarcoGorelli/cython-lint) when a file is opened or saved. It reads `[tool.cython-lint]` from the project's `pyproject.toml`."
         },
         "cython-lsp.trace.server": {
