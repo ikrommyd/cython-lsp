@@ -5,10 +5,10 @@ from __future__ import annotations
 import keyword
 import os
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from textwrap import dedent
-from typing import Any
+from typing import Any, Literal, TypeVar
 
 from .model import CLASS_LIKE, Binding, ModuleIndex, Symbol
 from .project import ModuleFiles, Project
@@ -67,6 +67,9 @@ class FileRef:
 
 
 Target = Symbol | ModuleRef | FileRef
+Key = tuple[object, ...]
+ClassKey = tuple[str, tuple[str, ...]]  # path, qualified name
+_T = TypeVar("_T")
 Completion = tuple[str, str, str]  # name, kind, detail
 
 
@@ -91,9 +94,9 @@ class Analyzer:
     def __init__(self, project: Project) -> None:
         self.p = project
         self._generation = -1
-        self._memo: dict[tuple, Any] = {}
+        self._memo: dict[Key, Any] = {}
 
-    def _cached(self, key: tuple, compute: Callable[[], Any]) -> Any:
+    def _cached(self, key: Key, compute: Callable[[], _T]) -> _T:
         if self._generation != self.p.generation:
             self._memo.clear()
             self._generation = self.p.generation
@@ -298,7 +301,9 @@ class Analyzer:
             for base in c.bases:
                 yield from self.resolve_type(idx, c.line, base)
 
-    def class_member(self, cls: Symbol, name: str, seen: set | None = None) -> list[Symbol]:
+    def class_member(
+        self, cls: Symbol, name: str, seen: set[ClassKey] | None = None
+    ) -> list[Symbol]:
         seen = set() if seen is None else seen
         if (cls.path, cls.qualname) in seen:
             return []
@@ -310,7 +315,7 @@ class Analyzer:
                 return found
         return []
 
-    def all_members(self, cls: Symbol, seen: set | None = None) -> dict[str, Symbol]:
+    def all_members(self, cls: Symbol, seen: set[ClassKey] | None = None) -> dict[str, Symbol]:
         seen = set() if seen is None else seen
         if (cls.path, cls.qualname) in seen:
             return {}
@@ -324,10 +329,10 @@ class Analyzer:
                 out.setdefault(name, sym)
         return out
 
-    def apply(self, found: list[Target], suffix: str | None) -> list[Target]:
+    def apply(self, found: Sequence[Target], suffix: str | None) -> list[Target]:
         """The values of ``found`` after a call or subscript."""
         if suffix is None:
-            return found
+            return list(found)
         out: list[Target] = []
         if suffix == "call":
             for t in found:
@@ -423,7 +428,7 @@ class Analyzer:
             return [t, *(c for c in self.counterparts(t) if c.kind == t.kind)]
         return []
 
-    def prefer(self, targets: list[Target], mode: str) -> list[Target]:
+    def prefer(self, targets: Sequence[Target], mode: str) -> list[Target]:
         """Swap .pxd declarations for implementations ("impl"), or back ("decl")."""
         out: list[Target] = []
         for t in targets:
@@ -461,7 +466,9 @@ class Analyzer:
                 return [d]
             # On a declaration: go to its other half.
             impl = mode == "impl" and _is_pxd(d.path)
-            other = [c for c in self.counterparts(d) if _is_pxd(c.path) != impl and not c.implicit]
+            other: list[Target] = [
+                c for c in self.counterparts(d) if _is_pxd(c.path) != impl and not c.implicit
+            ]
             return other or [d]
         targets = self.resolve_at(idx, line, start, name)
         if targets is None:
@@ -509,7 +516,7 @@ class Analyzer:
         return None
 
     def _imported_name(
-        self, idx: ModuleIndex, line: int, col: int, m: re.Match, mode: str
+        self, idx: ModuleIndex, line: int, col: int, m: re.Match[str], mode: str
     ) -> list[Target]:
         """The name at ``col`` in the names that ``from ... cimport`` imports."""
         w = word_at(idx.code_lines[line], col)
@@ -528,7 +535,7 @@ class Analyzer:
         ]
         stem, folder = os.path.splitext(idx.path)[0], os.path.dirname(idx.path)
 
-        def rank(s: Symbol) -> tuple:
+        def rank(s: Symbol) -> tuple[int, bool, str, int]:
             near = (
                 0
                 if os.path.splitext(s.path)[0] == stem
@@ -576,7 +583,7 @@ class Analyzer:
             parts.append(dedent(doc).strip())
         return "\n\n".join(parts)
 
-    def _ref_key(self, t: Target) -> tuple | None:
+    def _ref_key(self, t: Target) -> Key | None:
         if isinstance(t, Symbol):
             if t.local:
                 return ("local", t.path, t.line, t.col)
@@ -708,7 +715,7 @@ class Analyzer:
     def semantic_tokens(self, idx: ModuleIndex) -> list[tuple[int, int, int, int, int]]:
         """(line, column, length, token type, modifiers) of each name, in order."""
         out = []
-        memo: dict[tuple, list[Target]] = {}
+        memo: dict[Key, list[Target]] = {}
         module_spans = self._module_spans(idx)
         for m in IDENT.finditer(idx.code):
             name = m.group()
@@ -739,13 +746,13 @@ class Analyzer:
         return out
 
     def _token_target(
-        self, idx: ModuleIndex, line: int, col: int, name: str, memo: dict
-    ) -> tuple[Any, int]:
+        self, idx: ModuleIndex, line: int, col: int, name: str, memo: dict[Key, list[Target]]
+    ) -> tuple[Target | Literal["builtin"] | None, int]:
         d = idx.defs.get((line, col))
         if isinstance(d, Symbol):
             return d, DECLARATION
         if isinstance(d, Binding):
-            key: tuple = ("binding", id(d))
+            key: Key = ("binding", id(d))
             if key not in memo:
                 memo[key] = self.resolve_binding(d)
         else:

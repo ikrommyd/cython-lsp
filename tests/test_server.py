@@ -6,10 +6,11 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from typing import Any
 
 
 class Client:
-    def __init__(self, root):
+    def __init__(self, root: Path) -> None:
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "cython_lsp"],
             cwd=root,
@@ -17,30 +18,31 @@ class Client:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
         )
+        assert self.proc.stdin is not None and self.proc.stdout is not None
+        self.stdin, self.stdout = self.proc.stdin, self.proc.stdout
         self.next_id = 0
 
-    def send(self, method, params, request=True):
-        msg = {"jsonrpc": "2.0", "method": method, "params": params}
+    def send(self, method: str, params: object, request: bool = True) -> Any:
+        msg: dict[str, object] = {"jsonrpc": "2.0", "method": method, "params": params}
         if request:
             self.next_id += 1
             msg["id"] = self.next_id
         body = json.dumps(msg).encode()
-        self.proc.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
-        self.proc.stdin.flush()
-        if request:
-            return self.wait(self.next_id)
+        self.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+        self.stdin.flush()
+        return self.wait(self.next_id) if request else None
 
-    def read(self):
+    def read(self) -> dict[str, Any]:
         length = 0
         while True:
-            line = self.proc.stdout.readline()
+            line = self.stdout.readline()
             if line in (b"\r\n", b"\n"):
                 break
             if line.lower().startswith(b"content-length:"):
                 length = int(line.split(b":")[1])
-        return json.loads(self.proc.stdout.read(length))
+        return json.loads(self.stdout.read(length))
 
-    def wait(self, msg_id=None, method=None):
+    def wait(self, msg_id: int | None = None, method: str | None = None) -> Any:
         while True:
             msg = self.read()
             if msg_id is not None and msg.get("id") == msg_id and "method" not in msg:
@@ -49,7 +51,7 @@ class Client:
             if method is not None and msg.get("method") == method:
                 return msg["params"]
 
-    def diagnostics(self, uri, source, count=1):
+    def diagnostics(self, uri: str, source: str, count: int = 1) -> list[dict[str, Any]]:
         """The next diagnostics published for ``uri`` with at least ``count`` from ``source``."""
         while True:
             params = self.wait(method="textDocument/publishDiagnostics")
@@ -57,13 +59,13 @@ class Client:
             if params["uri"] == uri and len(found) >= count:
                 return params["diagnostics"]
 
-    def close(self):
+    def close(self) -> None:
         self.send("shutdown", None)
         self.send("exit", None, request=False)
         self.proc.wait(timeout=10)
 
 
-def test_stdio_utf16(tmp_path: Path):
+def test_stdio_utf16(tmp_path: Path) -> None:
     (tmp_path / "mod.pxd").write_text("cdef int helper(int n)\n")
     (tmp_path / "mod.pyx").write_text("cdef int helper(int n):\n    return n\n")
     src = textwrap.dedent("""\
@@ -130,7 +132,7 @@ def test_stdio_utf16(tmp_path: Path):
         c.close()
 
 
-def test_lint_on_open_and_save(tmp_path: Path):
+def test_lint_on_open_and_save(tmp_path: Path) -> None:
     path = tmp_path / "mod.pyx"
     path.write_text("import os\n\ncdef int f(int x):\n    return x\n")
     uri = path.as_uri()

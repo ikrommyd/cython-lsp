@@ -1,7 +1,9 @@
+from pathlib import Path
+
 from cython_lsp.lint import lint
 
 
-def test_lint_reports_issues_with_project_settings(tmp_path):
+def test_lint_reports_issues_with_project_settings(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text("[tool.cython-lint]\nmax-line-length = 30\n")
     path = tmp_path / "mod.pyx"
     path.write_text(
@@ -13,5 +15,5 @@ def test_lint_reports_issues_with_project_settings(tmp_path):
     assert (2, 30, "E501") in issues
 
 
-def test_lint_of_missing_file_is_empty(tmp_path):
+def test_lint_of_missing_file_is_empty(tmp_path: Path) -> None:
     assert lint(str(tmp_path / "missing.pyx")) == []

@@ -16,7 +16,8 @@ resolution or module lookup.
 uv sync                                    # dev environment in .venv
 uv run pytest                              # unit tests and a real stdio session
 uv run ruff format . && uv run ruff check .
-prek run --all-files                       # pre-commit hooks (ruff, file checks)
+uv run ty check                            # type check
+prek run --all-files                       # pre-commit hooks (ruff, ty, file checks)
 uv run scripts/stress.py ~/src/cupy ~/src/pandas --python /path/to/env/bin/python
 cython-lsp --log-level debug --log-file /tmp/cython-lsp.log   # server logs
 ```
@@ -79,8 +80,11 @@ editors/       vscode (TypeScript, .vsix) and zed (Rust/wasm, tree-sitter-cython
 
 ## Style
 
-- Plain, modern Python: type hints, f-strings, small functions, ruff rules from
-  `pyproject.toml` (line length 100).
+- Plain, modern Python: f-strings, small functions, ruff rules from `pyproject.toml`
+  (line length 100).
+- Fully typed. Every function is annotated (ruff's `ANN` rules) and `ty check` must
+  pass. Cython's parse tree has no types, so its nodes are `Node` (an alias of `Any`)
+  in `cyindex.py`; narrow them with `isinstance`. Avoid `Any` and `cast` elsewhere.
 - Comments only for what the code can't say: why something is done, or a Cython quirk.
   Short docstrings on public methods. No section banners, and no comments that restate
   the code.

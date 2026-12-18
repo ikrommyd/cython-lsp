@@ -31,7 +31,7 @@ from Cython.Compiler.Parsing import p_module
 from Cython.Compiler.Scanning import FileSourceDescriptor, PyrexScanner
 from Cython.Compiler.Symtab import ModuleScope
 
-from .cyindex import _COMPILE_TIME_IF, _declared, _function_declarator
+from .cyindex import _COMPILE_TIME_IF, Node, Pos, _declared, _function_declarator
 
 CYTHON_EXTS = frozenset({".pyx", ".pxd", ".pxi"})
 # Vim takes the first of equally good matches, so implementations go first.
@@ -191,7 +191,7 @@ def _ctags_scope(line: str) -> str:
 
 
 def _write(output: str, tags: list[Tag]) -> int:
-    def key(item: tuple[int, Tag]) -> tuple:
+    def key(item: tuple[int, Tag]) -> tuple[bytes, int, str, int]:
         i, (name, path, _) = item
         return name.encode("utf-8", "surrogateescape"), RANK.get(_ext(path), 9), path, i
 
@@ -259,7 +259,7 @@ class _CythonTagger:
             own.append((name, owner, path, f"{line}\t{owner}" if owner else line))
         return own, included
 
-    def _visit(self, node, scope: str) -> Iterator[tuple[str, tuple, str, str, bool]]:
+    def _visit(self, node: Node, scope: str) -> Iterator[tuple[str, Pos, str, str, bool]]:
         """(name, pos, kind, scope, decorated) of each definition."""
         if node is None:
             return

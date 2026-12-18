@@ -32,7 +32,7 @@ prek install            # or: pre-commit install
 uv run pytest
 ```
 
-The hooks run ruff and a few file checks on every commit. To run them on all files, use
+The hooks run ruff, ty and a few file checks on every commit. To run them on all files, use
 `prek run --all-files`.
 
 - `ARCHITECTURE.md` explains how the server works, and `AGENTS.md` lists the rules the

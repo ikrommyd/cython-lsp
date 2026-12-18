@@ -125,6 +125,13 @@ class CythonServer(LanguageServer):
         self.project.set_open(path, doc.version or 0, doc.source)
         return path, self.project.index(path, fresh=True)
 
+    def ready(self, uri: str) -> tuple[ModuleIndex, Analyzer] | None:
+        """The index of an open document, and the analyzer once initialized."""
+        _, idx = self.document(uri)
+        if idx is None or self.analyzer is None:
+            return None
+        return idx, self.analyzer
+
     def schedule_diagnostics(self, uri: str, delay: float, lint: bool = False) -> None:
         """Publish diagnostics after ``delay``; with ``lint``, run cython-lint first,
         on the file as saved."""
@@ -206,9 +213,13 @@ def initialize(ls: CythonServer, params: T.InitializeParams) -> None:
 
 @server.feature(T.INITIALIZED)
 def initialized(ls: CythonServer, params: T.InitializedParams) -> None:
+    project = ls.project
+    if project is None:
+        return
+
     def scan() -> None:
         try:
-            ls.project.scan_workspace()
+            project.scan_workspace()
         except Exception:
             log.exception("workspace scan failed")
 
@@ -243,13 +254,13 @@ def did_close(ls: CythonServer, params: T.DidCloseTextDocumentParams) -> None:
 
 
 def _goto(
-    ls: CythonServer, params: T.TextDocumentPositionParams, mode: str
+    ls: CythonServer, params: T.DefinitionParams | T.DeclarationParams, mode: str
 ) -> list[T.Location] | None:
-    _, idx = ls.document(params.text_document.uri)
-    if idx is None:
+    if (ready := ls.ready(params.text_document.uri)) is None:
         return None
+    idx, analyzer = ready
     line, col = ls.from_client(idx, params.position)
-    locations = [ls.location(t, mode) for t in ls.analyzer.definition(idx, line, col, mode)]
+    locations = [ls.location(t, mode) for t in analyzer.definition(idx, line, col, mode)]
     return [loc for loc in locations if loc is not None] or None
 
 
@@ -268,10 +279,10 @@ def declaration(ls: CythonServer, params: T.DeclarationParams) -> list[T.Locatio
 @server.feature(T.TEXT_DOCUMENT_HOVER)
 @server.thread()
 def hover(ls: CythonServer, params: T.HoverParams) -> T.Hover | None:
-    _, idx = ls.document(params.text_document.uri)
-    if idx is None:
+    if (ready := ls.ready(params.text_document.uri)) is None:
         return None
-    text = ls.analyzer.hover(idx, *ls.from_client(idx, params.position))
+    idx, analyzer = ready
+    text = analyzer.hover(idx, *ls.from_client(idx, params.position))
     return (
         T.Hover(contents=T.MarkupContent(kind=T.MarkupKind.Markdown, value=text)) if text else None
     )
@@ -280,11 +291,11 @@ def hover(ls: CythonServer, params: T.HoverParams) -> T.Hover | None:
 @server.feature(T.TEXT_DOCUMENT_REFERENCES)
 @server.thread()
 def references(ls: CythonServer, params: T.ReferenceParams) -> list[T.Location] | None:
-    _, idx = ls.document(params.text_document.uri)
-    if idx is None:
+    if (ready := ls.ready(params.text_document.uri)) is None:
         return None
+    idx, analyzer = ready
     line, col = ls.from_client(idx, params.position)
-    refs = ls.analyzer.references(idx, line, col, params.context.include_declaration)
+    refs = analyzer.references(idx, line, col, params.context.include_declaration)
     return [
         T.Location(uri=from_fs_path(path), range=ls.span(ls.lines_of(path), ln, c, n))
         for path, ln, c, n in refs
@@ -296,13 +307,15 @@ def references(ls: CythonServer, params: T.ReferenceParams) -> list[T.Location] 
 def highlight(
     ls: CythonServer, params: T.DocumentHighlightParams
 ) -> list[T.DocumentHighlight] | None:
-    path, idx = ls.document(params.text_document.uri)
-    if idx is None:
+    if (ready := ls.ready(params.text_document.uri)) is None:
         return None
+    idx, analyzer = ready
     line, col = ls.from_client(idx, params.position)
-    refs = ls.analyzer.references(idx, line, col, only_file=True)
+    refs = analyzer.references(idx, line, col, only_file=True)
     return [
-        T.DocumentHighlight(range=ls.span(idx.lines, ln, c, n)) for p, ln, c, n in refs if p == path
+        T.DocumentHighlight(range=ls.span(idx.lines, ln, c, n))
+        for path, ln, c, n in refs
+        if path == idx.path
     ]
 
 
@@ -348,19 +361,20 @@ def workspace_symbol(
         T.SymbolInformation(
             name=s.name,
             kind=SYMBOL_KIND.get(s.kind, T.SymbolKind.Variable),
-            location=ls.location(s, "impl"),
+            location=location,
             container_name=".".join(s.scope) or None,
         )
         for s in found[:500]
+        if (location := ls.location(s, "impl")) is not None
     ]
 
 
 @server.feature(T.TEXT_DOCUMENT_COMPLETION, T.CompletionOptions(trigger_characters=["."]))
 @server.thread()
 def completion(ls: CythonServer, params: T.CompletionParams) -> T.CompletionList | None:
-    _, idx = ls.document(params.text_document.uri)
-    if idx is None:
+    if (ready := ls.ready(params.text_document.uri)) is None:
         return None
+    idx, analyzer = ready
     items = [
         T.CompletionItem(
             label=name,
@@ -368,9 +382,7 @@ def completion(ls: CythonServer, params: T.CompletionParams) -> T.CompletionList
             detail=detail.split("\n", 1)[0] if detail else KIND_LABEL.get(kind, kind),
             sort_text=("1" if name.startswith("_") else "0") + name,
         )
-        for name, kind, detail in ls.analyzer.completions(
-            idx, *ls.from_client(idx, params.position)
-        )
+        for name, kind, detail in analyzer.completions(idx, *ls.from_client(idx, params.position))
     ]
     return T.CompletionList(is_incomplete=False, items=items)
 
@@ -381,13 +393,13 @@ def completion(ls: CythonServer, params: T.CompletionParams) -> T.CompletionList
 )
 @server.thread()
 def semantic_tokens(ls: CythonServer, params: T.SemanticTokensParams) -> T.SemanticTokens:
-    _, idx = ls.document(params.text_document.uri)
-    if idx is None:
+    if (ready := ls.ready(params.text_document.uri)) is None:
         return T.SemanticTokens(data=[])
+    idx, analyzer = ready
     units = ls.workspace.position_codec.client_num_units
     data: list[int] = []
     prev_line = prev_col = 0
-    for line, col, length, token, mods in ls.analyzer.semantic_tokens(idx):
+    for line, col, length, token, mods in analyzer.semantic_tokens(idx):
         text = idx.lines[line]
         client_col = units(text[:col])
         data += [

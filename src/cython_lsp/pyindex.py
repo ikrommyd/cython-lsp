@@ -67,10 +67,35 @@ class _Builder:
         return m.start(1) if m else None
 
     def make(
-        self, name: str, kind: str, line: int, col: int, container, end_line=-1, **kw
+        self,
+        name: str,
+        kind: str,
+        line: int,
+        col: int,
+        container: Symbol | None,
+        end_line: int = -1,
+        *,
+        type_name: str | None = None,
+        bases: list[str] | None = None,
+        detail: str = "",
+        doc: str | None = None,
+        implicit: bool = False,
     ) -> Symbol:
         scope = container.qualname if container is not None else ()
-        sym = Symbol(name, kind, self.path, line, col, end_line, scope=scope, **kw)
+        sym = Symbol(
+            name,
+            kind,
+            self.path,
+            line,
+            col,
+            end_line,
+            scope=scope,
+            detail=detail,
+            type_name=type_name,
+            bases=bases or [],
+            doc=doc,
+            implicit=implicit,
+        )
         sym.detail = sym.detail or header_text(self.idx.lines, self.idx.code_lines, line)
         self.idx.defs[(line, col)] = sym
         return sym
@@ -116,7 +141,11 @@ class _Builder:
             for handler in getattr(node, "handlers", None) or []:
                 self.body(handler.body, container)
 
-    def definition(self, node, container: Symbol | None) -> None:
+    def definition(
+        self,
+        node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+        container: Symbol | None,
+    ) -> None:
         line = node.lineno - 1
         keyword = "class" if isinstance(node, ast.ClassDef) else "def"
         col = self.find(rf"\b{keyword}\s+({re.escape(node.name)})\b", line, 0)
@@ -126,7 +155,14 @@ class _Builder:
         if isinstance(node, ast.ClassDef):
             bases = [b for b in map(_dotted, node.bases) if b]
             sym = self.make(
-                node.name, "class", line, col, container, node.end_lineno - 1, bases=bases, doc=doc
+                node.name,
+                "class",
+                line,
+                col,
+                container,
+                (node.end_lineno or node.lineno) - 1,
+                bases=bases,
+                doc=doc,
             )
             self.put(sym, container)
             self.idx.classes.append(sym)
@@ -135,11 +171,18 @@ class _Builder:
         kind = "method" if container is not None and container.kind == "class" else "function"
         returns = _dotted(node.returns)
         sym = self.make(
-            node.name, kind, line, col, container, node.end_lineno - 1, type_name=returns, doc=doc
+            node.name,
+            kind,
+            line,
+            col,
+            container,
+            (node.end_lineno or node.lineno) - 1,
+            type_name=returns,
+            doc=doc,
         )
         self.put(sym, container)
         self.parameters(sym, node.args)
-        if kind == "method" and node.args.args:
+        if kind == "method" and container is not None and node.args.args:
             self.self_attributes(node, node.args.args[0].arg, container)
 
     def parameters(self, func: Symbol, args: ast.arguments) -> None:

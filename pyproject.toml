@@ -31,7 +31,11 @@ cython-lsp = "cython_lsp.server:main"
 cython-tags = "cython_lsp.tags:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.14"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.14",
+    "ty>=1.5.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -44,8 +48,14 @@ include = ["/src", "/tests", "/README.md", "/LICENSE"]
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "PIE", "RUF"]
-ignore = ["SIM905"]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "PIE", "RUF", "ANN"]
+ignore = ["ANN401", "SIM905"]
+
+[tool.ty.rules]
+missing-type-argument = "error"
+
+[tool.ty.terminal]
+error-on-warning = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

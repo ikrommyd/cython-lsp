@@ -1,5 +1,6 @@
 ci:
   autoupdate_schedule: monthly
+  skip: [ty]  # needs uv and the project's dependencies
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -17,3 +18,11 @@ repos:
       - id: ruff-check
         args: [--fix]
       - id: ruff-format
+  - repo: local
+    hooks:
+      - id: ty
+        name: ty check
+        entry: uv run ty check
+        language: system
+        types: [python]
+        pass_filenames: false

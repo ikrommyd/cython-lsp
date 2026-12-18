@@ -25,7 +25,7 @@ def blank_code(text: str) -> str:
     attribute of something.
     """
 
-    def blank(m: re.Match) -> str:
+    def blank(m: re.Match[str]) -> str:
         s = m.group()
         if s.startswith("#"):
             return _NOT_NEWLINE.sub(" ", s)

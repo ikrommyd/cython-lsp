@@ -159,11 +159,11 @@ class ModuleIndex:
                 elif stack:
                     closes[stack.pop()] = m.start()
             self._brackets = (opens, closes, parents, "".join(kinds))
-        opens, closes, parents, kinds = self._brackets
+        opens, closes, parents, kind = self._brackets
         i = bisect.bisect_left(opens, offset) - 1
         while i >= 0 and closes[i] < offset:
             i = parents[i]
-        return (kinds[i], opens[i], closes[i]) if i >= 0 else None
+        return (kind[i], opens[i], closes[i]) if i >= 0 else None
 
     def scope_at(self, line: int) -> Scope | None:
         if self._line_scope is None:

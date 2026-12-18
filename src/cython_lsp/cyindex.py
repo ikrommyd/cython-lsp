@@ -5,6 +5,8 @@ from __future__ import annotations
 import io
 import re
 import threading
+from collections.abc import Iterable
+from typing import Any
 
 from Cython.Compiler import Errors
 from Cython.Compiler import ExprNodes as E
@@ -16,6 +18,11 @@ from Cython.Compiler.Symtab import ModuleScope
 
 from .model import Binding, ModuleIndex, Scope, Symbol, SyntaxIssue
 from .textutil import blank_code, block_end, header_end, header_text
+
+# Cython's parse tree nodes get their attributes from keyword arguments, so a type
+# checker cannot see them.
+Node = Any
+Pos = tuple[Any, int, int]  # source descriptor, 1-based line, column
 
 # Every branch of a compile-time IF is indexed: the build's compile-time
 # environment is unknown here.
@@ -49,7 +56,7 @@ class CythonIndexer:
         code = blank_code(text)
         idx = ModuleIndex(path, kind, text, text.split("\n"), code, code.split("\n"))
 
-        def take_include(m: re.Match) -> str:
+        def take_include(m: re.Match[str]) -> str:
             line = text.count("\n", 0, m.start())
             col = m.start(3) - (text.rfind("\n", 0, m.start()) + 1)
             idx.includes.append((line, col, m.group(3)))
@@ -63,7 +70,7 @@ class CythonIndexer:
             _Builder(idx).run(tree)
         return idx
 
-    def _parse(self, path: str, source: str, pxd: bool, errors: list[SyntaxIssue]):
+    def _parse(self, path: str, source: str, pxd: bool, errors: list[SyntaxIssue]) -> Node | None:
         """Parse, blanking out the lines with syntax errors until that works."""
         lines = source.split("\n")
         done: set[int] = set()
@@ -111,13 +118,13 @@ def _neutralize(line: str, header: bool) -> str:
     return indent + ("if 1:" if header and code.endswith(":") else "pass")
 
 
-def _declared(d):
+def _declared(d: Node) -> Node | None:
     while d is not None and not isinstance(d, N.CNameDeclaratorNode):
         d = getattr(d, "base", None)
     return d if d is not None and d.name else None
 
 
-def _function_declarator(d):
+def _function_declarator(d: Node) -> Node | None:
     """The declarator of a function, but not of a function pointer."""
     while isinstance(d, _DECLARATOR_WRAPPERS):
         d = d.base
@@ -127,13 +134,13 @@ def _function_declarator(d):
     return d if isinstance(base, N.CNameDeclaratorNode) else None
 
 
-def _any_function_declarator(d):
+def _any_function_declarator(d: Node) -> Node | None:
     while d is not None and not isinstance(d, N.CFuncDeclaratorNode):
         d = getattr(d, "base", None)
     return d
 
 
-def _type_name(bt) -> str | None:
+def _type_name(bt: Node) -> str | None:
     while bt is not None:
         if isinstance(bt, N.CSimpleBaseTypeNode):
             return ".".join([*(bt.module_path or ()), bt.name]) if bt.name else None
@@ -150,7 +157,7 @@ def _type_name(bt) -> str | None:
     return None
 
 
-def _expr_name(e) -> str | None:
+def _expr_name(e: Node) -> str | None:
     if isinstance(e, E.NameNode):
         return e.name
     if isinstance(e, E.AttributeNode):
@@ -161,11 +168,11 @@ def _expr_name(e) -> str | None:
     return None
 
 
-def _annotation_name(ann) -> str | None:
+def _annotation_name(ann: Node) -> str | None:
     return None if ann is None else _expr_name(getattr(ann, "expr", ann))
 
 
-def _base_names(e) -> list[str]:
+def _base_names(e: Node) -> list[str]:
     if e is None:
         return []
     items = e.args if isinstance(e, (E.TupleNode, E.ListNode)) else [e]
@@ -180,7 +187,7 @@ class _Builder:
         self.code = idx.code_lines
         self.extern: str | None = None
 
-    def run(self, tree) -> None:
+    def run(self, tree: Node) -> None:
         self.idx.doc = getattr(tree, "doc", None)
         for m in _DEF.finditer(self.idx.code):
             line, col = self.idx.position(m.start(1))
@@ -190,7 +197,7 @@ class _Builder:
             self.idx.add(sym)
         self.visit(tree.body, None, None)
 
-    def locate(self, pos, name: str, keyword: bool = False) -> tuple[int, int]:
+    def locate(self, pos: Pos, name: str, keyword: bool = False) -> tuple[int, int]:
         """Where ``name`` is written, at or after the node position ``pos``."""
         line, col = pos[1] - 1, pos[2]
         if not 0 <= line < len(self.code):
@@ -207,16 +214,46 @@ class _Builder:
         return line, col
 
     def make(
-        self, name: str, kind: str, pos, container: Symbol | None, keyword=False, **kw
+        self,
+        name: str,
+        kind: str,
+        pos: Pos,
+        container: Symbol | None,
+        keyword: bool = False,
+        *,
+        type_name: str | None = None,
+        bases: list[str] | None = None,
+        detail: str = "",
+        doc: str | None = None,
+        declaration: bool = False,
+        local: bool = False,
+        implicit: bool = False,
     ) -> Symbol:
         line, col = self.locate(pos, name, keyword)
         scope = container.qualname if container is not None else ()
-        sym = Symbol(name, kind, self.path, line, col, scope=scope, origin=self.extern, **kw)
+        sym = Symbol(
+            name,
+            kind,
+            self.path,
+            line,
+            col,
+            scope=scope,
+            detail=detail,
+            type_name=type_name,
+            bases=bases or [],
+            doc=doc,
+            declaration=declaration,
+            local=local,
+            implicit=implicit,
+            origin=self.extern,
+        )
         sym.detail = sym.detail or header_text(self.lines, self.code, line)
         self.idx.defs[(line, col)] = sym
         return sym
 
-    def put(self, sym: Symbol, container: Symbol | None, func: Scope | None, listed=True) -> None:
+    def put(
+        self, sym: Symbol, container: Symbol | None, func: Scope | None, listed: bool = True
+    ) -> None:
         if func is not None:
             sym.local = True
             if sym.name not in func.globals:
@@ -233,13 +270,20 @@ class _Builder:
             return name in container.members
         return name in self.idx.symbols
 
-    def declare(self, name: str, pos, container, func, type_name=None) -> None:
+    def declare(
+        self,
+        name: str,
+        pos: Pos,
+        container: Symbol | None,
+        func: Scope | None,
+        type_name: str | None = None,
+    ) -> None:
         """A variable, or an attribute when declared in a class body."""
         if not self.exists(name, container, func):
             kind = "property" if container is not None and func is None else "variable"
             self.put(self.make(name, kind, pos, container, type_name=type_name), container, func)
 
-    def visit(self, node, container: Symbol | None, func: Scope | None) -> None:
+    def visit(self, node: Node, container: Symbol | None, func: Scope | None) -> None:
         if node is None:
             return
         if isinstance(node, list):
@@ -330,14 +374,21 @@ class _Builder:
             for attr in node.child_attrs:
                 self.visit(getattr(node, attr, None), container, func)
 
-    def klass(self, node, name: str, bases: list[str], container, func) -> None:
+    def klass(
+        self,
+        node: Node,
+        name: str,
+        bases: list[str],
+        container: Symbol | None,
+        func: Scope | None,
+    ) -> None:
         sym = self.make(name, "class", node.pos, container, keyword=True, bases=bases, doc=node.doc)
         sym.end_line = block_end(self.code, sym.line)
         self.put(sym, container, func)
         self.idx.classes.append(sym)
         self.visit(node.body, sym, None)
 
-    def cppclass(self, node, container, func) -> None:
+    def cppclass(self, node: Node, container: Symbol | None, func: Scope | None) -> None:
         sym = self.make(node.name, "class", node.pos, container, keyword=True)
         sym.bases = [t for t in map(_type_name, node.base_classes or ()) if t]
         sym.end_line = block_end(self.code, sym.line)
@@ -351,7 +402,7 @@ class _Builder:
                 sym.add(self.make(name, "template", pos, sym), listed=False)
         self.visit(node.attributes, sym, None)
 
-    def enum(self, node, container, func) -> None:
+    def enum(self, node: Node, container: Symbol | None, func: Scope | None) -> None:
         sym = None
         if node.name:
             sym = self.make(node.name, "enum", node.pos, container)
@@ -373,7 +424,7 @@ class _Builder:
             else:
                 self.idx.add(member, listed=False)
 
-    def typedef(self, node, container, func) -> None:
+    def typedef(self, node: Node, container: Symbol | None, func: Scope | None) -> None:
         d = _declared(node.declarator)
         if d is None:
             return
@@ -384,7 +435,7 @@ class _Builder:
             sym.params = self.parameters(signature.args, typed_only=True)
         self.put(sym, container, func)
 
-    def cvar(self, node, container, func) -> None:
+    def cvar(self, node: Node, container: Symbol | None, func: Scope | None) -> None:
         type_name = _type_name(node.base_type)
         for decl in node.declarators:
             d = _declared(decl)
@@ -400,7 +451,14 @@ class _Builder:
             self.declare(d.name, d.pos, container, func, type_name)
             self.expressions(getattr(decl, "default", None), container, func)
 
-    def prototype(self, d, signature, type_name, container, func) -> None:
+    def prototype(
+        self,
+        d: Node,
+        signature: Node,
+        type_name: str | None,
+        container: Symbol | None,
+        func: Scope | None,
+    ) -> None:
         method = container is not None and container.kind == "class"
         kind = "method" if method else "function"
         sym = self.make(d.name, kind, d.pos, container, type_name=type_name, declaration=True)
@@ -418,7 +476,9 @@ class _Builder:
             self.idx.scopes.append(scope)
         self.put(sym, container, func)
 
-    def function(self, node, container, outer: Scope | None, cdef: bool) -> None:
+    def function(
+        self, node: Node, container: Symbol | None, outer: Scope | None, cdef: bool
+    ) -> None:
         if cdef:
             d = _declared(node.declarator)
             if d is None:
@@ -457,7 +517,8 @@ class _Builder:
         method = in_class and "staticmethod" not in decorators
         stars = [getattr(node, "star_arg", None), getattr(node, "starstar_arg", None)]
         args += [s for s in stars if isinstance(s, N.PyArgDeclNode)]
-        sym.params = scope.params = self.parameters(args, self_type=cls.name if method else None)
+        self_type = cls.name if method and cls is not None else None
+        sym.params = scope.params = self.parameters(args, self_type=self_type)
         for prefix, star in zip(("*", "**"), stars, strict=True):
             if isinstance(star, N.PyArgDeclNode) and star.name in sym.params:
                 sym.params[star.name].detail = prefix + star.name
@@ -466,12 +527,14 @@ class _Builder:
         self.idx.scopes.append(scope)
         self.visit(node.body, None, scope)
 
-    def parameters(self, args, typed_only=False, self_type: str | None = None) -> dict[str, Symbol]:
+    def parameters(
+        self, args: Iterable[Node], typed_only: bool = False, self_type: str | None = None
+    ) -> dict[str, Symbol]:
         params: dict[str, Symbol] = {}
         for a in args:
-            name, pos, type_name = self.argument(a, typed_only)
-            if not name or name in params:
+            if (found := self.argument(a, typed_only)) is None or found[0] in params:
                 continue
+            name, pos, type_name = found
             if self_type and not params:
                 type_name = type_name or self_type
             detail = f"{type_name} {name}" if type_name else name
@@ -480,9 +543,9 @@ class _Builder:
             params[name] = p
         return params
 
-    def argument(self, a, typed_only: bool):
+    def argument(self, a: Node, typed_only: bool) -> tuple[str, Pos, str | None] | None:
         if isinstance(a, N.PyArgDeclNode):
-            return a.name, a.pos, None
+            return (a.name, a.pos, None) if a.name else None
         d = _declared(a.declarator)
         bt = a.base_type
         if d is not None:
@@ -498,9 +561,9 @@ class _Builder:
             and not bt.module_path
         ):
             return bt.name, bt.pos, None
-        return None, None, None
+        return None
 
-    def assign(self, node, container, func) -> None:
+    def assign(self, node: Node, container: Symbol | None, func: Scope | None) -> None:
         lhs_list = node.lhs_list if isinstance(node, N.CascadedAssignmentNode) else [node.lhs]
         rhs = node.rhs
         self.expressions(rhs, container, func)
@@ -529,7 +592,7 @@ class _Builder:
                 sym = self.make(lhs.attribute, "property", lhs.pos, func.cls, implicit=True)
                 func.cls.add(sym)
 
-    def expressions(self, node, container, func) -> None:
+    def expressions(self, node: Node, container: Symbol | None, func: Scope | None) -> None:
         """Bind the names that expressions introduce: comprehension targets,
         lambda parameters and assignment expressions."""
         stack = [node]
@@ -553,7 +616,7 @@ class _Builder:
                     self.targets(e.assignment.lhs, container, func)
                 stack.extend(getattr(e, attr, None) for attr in e.child_attrs)
 
-    def inner_scope(self, pos, func: Scope | None) -> Scope:
+    def inner_scope(self, pos: Pos, func: Scope | None) -> Scope:
         """A scope for a comprehension or lambda: the brackets around it, or
         else the rest of its statement."""
         line = min(max(pos[1] - 1, 0), len(self.code) - 1)
@@ -569,7 +632,7 @@ class _Builder:
         self.idx.scopes.append(scope)
         return scope
 
-    def targets(self, t, container, func) -> None:
+    def targets(self, t: Node, container: Symbol | None, func: Scope | None) -> None:
         if isinstance(t, E.NameNode):
             self.declare(t.name, t.pos, container, func)
         elif isinstance(t, (E.TupleNode, E.ListNode)):
@@ -578,7 +641,16 @@ class _Builder:
         elif isinstance(t, E.StarredUnpackingNode):
             self.targets(t.target, container, func)
 
-    def bind(self, name, module, level, attr, pos, cimport, func) -> None:
+    def bind(
+        self,
+        name: str,
+        module: str,
+        level: int,
+        attr: str | None,
+        pos: Pos,
+        cimport: bool,
+        func: Scope | None,
+    ) -> None:
         line, col = self.locate(pos, name)
         b = Binding(name, module, level, attr, line, col, cimport, self.path)
         (func.bindings if func is not None else self.idx.bindings)[name] = b

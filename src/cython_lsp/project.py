@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 import Cython
@@ -154,16 +155,18 @@ class ModuleFiles:
 
 
 class Project:
-    def __init__(self, root: str | None, extra_paths=(), python: str | None = None) -> None:
+    def __init__(
+        self, root: str | None, extra_paths: Iterable[str] = (), python: str | None = None
+    ) -> None:
         self.root = norm(root) if root else None
         self.indexer = CythonIndexer()
         self.workspace_files: list[str] = []
         self.generation = 0  # changes whenever an index does
         self._lock = threading.RLock()
-        self._cache: dict[str, tuple[tuple, ModuleIndex]] = {}
+        self._cache: dict[str, tuple[tuple[object, ...], ModuleIndex]] = {}
         self._good: dict[str, ModuleIndex] = {}
         self._open: dict[str, tuple[int, str]] = {}
-        self._modules: dict[tuple, tuple[float, ModuleFiles | None]] = {}
+        self._modules: dict[tuple[str, str | None], tuple[float, ModuleFiles | None]] = {}
         self._packages: dict[str, bool] = {}
         self._includers: dict[str, list[str]] = {}
         self._headers: dict[str, list[str]] | None = None
@@ -230,7 +233,7 @@ class Project:
             text = None
             if path in self._open:
                 version, text = self._open[path]
-                key: tuple = ("open", version, len(text))
+                key: tuple[object, ...] = ("open", version, len(text))
             else:
                 try:
                     st = os.stat(path)

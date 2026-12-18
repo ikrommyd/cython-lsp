@@ -21,10 +21,14 @@ import re
 import sys
 import time
 import traceback
+from collections.abc import Callable
+from typing import TypeVar
 
 from cython_lsp.analysis import BUILTIN_TYPES, KEYWORDS, Analyzer
 from cython_lsp.project import Project
 from cython_lsp.textutil import IDENT, chain_before
+
+T = TypeVar("T")
 
 IGNORED = set(dir(builtins)) | {"cython", "self", "cls", "NULL", "unicode", "long"}
 KEYWORD_ARGUMENT = re.compile(r"\s*=(?!=)")
@@ -38,21 +42,20 @@ def stress(root: str, python: str | None) -> bool:
     start = time.perf_counter()
     project.scan_workspace()
     scan = time.perf_counter() - start
-    crashes: dict[tuple[str, str], list] = {}
+    crashes: dict[tuple[str, str], tuple[int, str]] = {}
     unresolved: collections.Counter[str] = collections.Counter()
     where: dict[str, str] = {}
     slow = []
     total = resolved = attributes = attributes_unresolved = keywords_unresolved = 0
 
-    def run(request: str, path: str, line: int, call, *args):
+    def run(request: str, path: str, line: int, call: Callable[..., T], *args: object) -> T | None:
         try:
             return call(*args)
         except Exception as e:
             key = (request, type(e).__name__)
-            entry = crashes.setdefault(
-                key, [0, f"{project.rel(path)}:{line + 1}\n{traceback.format_exc()}"]
-            )
-            entry[0] += 1
+            example = f"{project.rel(path)}:{line + 1}\n{traceback.format_exc()}"
+            count, example = crashes.get(key, (0, example))
+            crashes[key] = (count + 1, example)
             return None
 
     for path in project.workspace_files:
