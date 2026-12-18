@@ -16,6 +16,7 @@ resolution or module lookup.
 uv sync                                    # dev environment in .venv
 uv run pytest                              # unit tests and a real stdio session
 uv run ruff format . && uv run ruff check .
+prek run --all-files                       # pre-commit hooks (ruff, file checks)
 uv run scripts/stress.py ~/src/cupy ~/src/pandas --python /path/to/env/bin/python
 cython-lsp --log-level debug --log-file /tmp/cython-lsp.log   # server logs
 ```
