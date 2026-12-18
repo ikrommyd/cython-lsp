@@ -8,6 +8,8 @@ How cython-lsp works, for changing it. `AGENTS.md` has the commands and rules.
 src/cython_lsp/
   server.py    LSP features (pygls), position encoding, diagnostics, entry point main()
   lint.py      cython-lint, run as a subprocess on files as saved
+  tags.py      the cython-tags command: writes a Vim tags file, with Cython files tagged by
+               Cython's parser (reusing cyindex helpers) and the rest by Universal Ctags
   project.py   workspace files, module search paths, module/include/header lookup, index cache
   analysis.py  name resolution and every feature built on it (definition, hover, ...)
   cyindex.py   indexer for .pyx/.pxd/.pxi on Cython's parser

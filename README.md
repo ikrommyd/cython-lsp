@@ -26,6 +26,19 @@ The editor extensions below are built from a clone of this repository
 (`git clone https://github.com/ikrommyd/cython-lsp`). For development, `uv sync` sets up
 everything, then `uv run pytest`.
 
+## Tags for Vim and Neovim
+
+The install also provides `cython-tags`, which writes a `tags` file for the repository
+you run it in. It needs [Universal Ctags](https://ctags.io). Cython files are tagged with
+Cython's parser and everything else with ctags. `.pxd` declarations that the `.pyx`
+defines are left out, so CTRL-] lands on the implementation.
+
+```sh
+cd your/repo && cython-tags
+```
+
+Neovim's CTRL-] asks the language server first and falls back to the `tags` file.
+
 ## VS Code
 
 ```sh

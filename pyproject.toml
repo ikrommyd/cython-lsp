@@ -28,6 +28,7 @@ Repository = "https://github.com/ikrommyd/cython-lsp"
 
 [project.scripts]
 cython-lsp = "cython_lsp.server:main"
+cython-tags = "cython_lsp.tags:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.14"]

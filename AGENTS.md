@@ -26,6 +26,7 @@ cython-lsp --log-level debug --log-file /tmp/cython-lsp.log   # server logs
 src/cython_lsp/
   server.py    LSP handlers (pygls), UTF-16 position conversion, diagnostics, main()
   lint.py      cython-lint as a subprocess on saved files
+  tags.py      the cython-tags command: a ctags file, Cython files tagged by Cython's parser
   project.py   workspace files, search paths, module/include/header lookup, index cache
   analysis.py  name resolution and the features on top of it
   cyindex.py   indexer for .pyx/.pxd/.pxi on Cython's parser
