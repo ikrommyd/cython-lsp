@@ -1,0 +1,121 @@
+{
+  "name": "cython-lsp",
+  "displayName": "Cython LSP",
+  "description": "Cython support: highlighting, go to definition, hover, references, completion and diagnostics, through cython-lsp",
+  "version": "0.1.0",
+  "publisher": "cython-lsp",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ikrommyd/cython-lsp"
+  },
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "cython",
+    "pyx",
+    "pxd",
+    "lsp"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "cython",
+        "aliases": [
+          "Cython",
+          "cython"
+        ],
+        "extensions": [
+          ".pyx",
+          ".pxd",
+          ".pxi"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "cython",
+        "scopeName": "source.cython",
+        "path": "./syntaxes/cython.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "cython-lsp.restart",
+        "title": "Restart Server",
+        "category": "Cython LSP"
+      },
+      {
+        "command": "cython-lsp.showOutput",
+        "title": "Show Server Output",
+        "category": "Cython LSP"
+      }
+    ],
+    "configuration": {
+      "title": "Cython LSP",
+      "properties": {
+        "cython-lsp.server.path": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the `cython-lsp` executable. Empty: `cython-lsp` on `PATH`, else `<python> -m cython_lsp` with the interpreter below."
+        },
+        "cython-lsp.server.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra arguments for the server, e.g. [\"--log-level\", \"debug\"]."
+        },
+        "cython-lsp.python": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Python interpreter whose `sys.path` is searched for cimported modules (numpy, libc, ...). Empty: the interpreter selected in the Python extension, else `python3` on `PATH`."
+        },
+        "cython-lsp.extraPaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Extra directories to search for `.pxd`/`.pyx` modules. `${workspaceFolder}` and `~` are expanded."
+        },
+        "cython-lsp.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Trace the communication between VS Code and the server."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[cython]": {
+        "editor.semanticHighlighting.enabled": true
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -watch -p .",
+    "package": "tsc -p . && vsce package --skip-license -o cython-lsp.vsix"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^12.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/vscode": "~1.91.0",
+    "@vscode/vsce": "^3.9.2",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,15 @@
+id = "cython-lsp"
+name = "Cython LSP"
+description = "Cython (.pyx, .pxd, .pxi): tree-sitter highlighting plus the cython-lsp language server"
+version = "0.1.0"
+schema_version = 1
+authors = []
+repository = "https://github.com/ikrommyd/cython-lsp"
+
+[grammars.cython]
+repository = "https://github.com/b0o/tree-sitter-cython"
+commit = "756a20c4d601b715f7b321eaad144f4cb14031bf"
+
+[language_servers.cython-lsp]
+name = "Cython LSP"
+languages = ["Cython"]

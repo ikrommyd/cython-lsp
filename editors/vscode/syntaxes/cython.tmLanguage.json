@@ -1,0 +1,140 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Cython",
+  "scopeName": "source.cython",
+  "comment": "Cython on top of VS Code's built-in Python grammar. Names (functions, classes, types, parameters) are coloured by the language server's semantic tokens.",
+  "patterns": [
+    {
+      "include": "#cython"
+    },
+    {
+      "include": "source.python"
+    }
+  ],
+  "repository": {
+    "cython": {
+      "patterns": [
+        {
+          "include": "#compile-time"
+        },
+        {
+          "include": "#from-cimport"
+        },
+        {
+          "include": "#extern-from"
+        },
+        {
+          "include": "#class-like"
+        },
+        {
+          "include": "#cast"
+        },
+        {
+          "include": "#import"
+        },
+        {
+          "include": "#storage"
+        },
+        {
+          "include": "#modifiers"
+        },
+        {
+          "include": "#c-types"
+        },
+        {
+          "include": "#constants"
+        }
+      ]
+    },
+    "compile-time": {
+      "match": "^\\s*(DEF|IF|ELIF|ELSE)\\b",
+      "captures": {
+        "1": {
+          "name": "keyword.control.directive.cython"
+        }
+      }
+    },
+    "from-cimport": {
+      "match": "^\\s*(from)\\s+(\\.*[\\w.]*)\\s+(cimport)\\b",
+      "captures": {
+        "1": {
+          "name": "keyword.control.import.cython"
+        },
+        "2": {
+          "name": "entity.name.namespace.cython"
+        },
+        "3": {
+          "name": "keyword.control.import.cython"
+        }
+      }
+    },
+    "extern-from": {
+      "match": "\\b(cdef)\\s+(extern)\\s+(from)\\s+((['\"])[^'\"]*\\5|\\*)",
+      "captures": {
+        "1": {
+          "name": "storage.type.cython"
+        },
+        "2": {
+          "name": "storage.modifier.extern.cython"
+        },
+        "3": {
+          "name": "keyword.control.import.cython"
+        },
+        "4": {
+          "name": "string.quoted.include.cython"
+        }
+      }
+    },
+    "class-like": {
+      "match": "\\b(class|struct|union|enum|cppclass|fused)\\s+(?!(?:class|struct|union|enum|cppclass|fused|cdef|cpdef|ctypedef|public|packed|const|nogil|import|cimport|as)\\b)([A-Za-z_]\\w*)",
+      "captures": {
+        "1": {
+          "name": "storage.type.class.cython"
+        },
+        "2": {
+          "name": "entity.name.type.class.cython"
+        }
+      }
+    },
+    "cast": {
+      "match": "(<)\\s*((?:const\\s+)?[A-Za-z_][\\w.]*(?:\\[[^\\]<>]*\\])?)\\s*([*&\\s]*)(\\?)?\\s*(>)(?=\\s*[\\w(\\[&*<])",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.cast.begin.cython"
+        },
+        "2": {
+          "name": "entity.name.type.cast.cython"
+        },
+        "3": {
+          "name": "keyword.operator.pointer.cython"
+        },
+        "4": {
+          "name": "keyword.operator.cast.checked.cython"
+        },
+        "5": {
+          "name": "punctuation.definition.cast.end.cython"
+        }
+      }
+    },
+    "import": {
+      "match": "\\b(cimport|include)\\b",
+      "name": "keyword.control.import.cython"
+    },
+    "storage": {
+      "match": "\\b(cdef|cpdef|ctypedef)\\b",
+      "name": "storage.type.cython"
+    },
+    "modifiers": {
+      "match": "\\b(extern|nogil|gil|noexcept|inline|public|readonly|packed|const|volatile|namespace|sizeof)\\b(?!\\s*=)",
+      "name": "storage.modifier.cython"
+    },
+    "c-types": {
+      "match": "\\b(void|char|short|int|long|float|double|bint|size_t|ssize_t|ptrdiff_t|Py_ssize_t|Py_hash_t|Py_UCS4|Py_UNICODE|signed|unsigned|complex|u?int(?:8|16|32|64)_t|u?intptr_t)\\b",
+      "name": "storage.type.primitive.cython"
+    },
+    "constants": {
+      "match": "\\bNULL\\b",
+      "name": "constant.language.null.cython"
+    }
+  }
+}
