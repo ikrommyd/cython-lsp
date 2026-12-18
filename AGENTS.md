@@ -82,8 +82,8 @@ editors/       vscode (TypeScript, .vsix) and zed (Rust/wasm, tree-sitter-cython
 
 - Plain, modern Python: f-strings, small functions, ruff rules from `pyproject.toml`
   (line length 100).
-- Fully typed. Every function is annotated (ruff's `ANN` rules) and `ty check` must
-  pass. Cython's parse tree has no types, so its nodes are `Node` (an alias of `Any`)
+- Fully typed, except the tests, which stay untyped. Every function is annotated
+  (ruff's `ANN` rules) and `ty check` must pass. Cython's parse tree has no types, so its nodes are `Node` (an alias of `Any`)
   in `cyindex.py`; narrow them with `isinstance`. Avoid `Any` and `cast` elsewhere.
 - Comments only for what the code can't say: why something is done, or a Cython quirk.
   Short docstrings on public methods. No section banners, and no comments that restate

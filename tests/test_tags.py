@@ -1,5 +1,4 @@
 import shutil
-from pathlib import Path
 
 import pytest
 
@@ -7,7 +6,7 @@ from cython_lsp.tags import main
 
 
 @pytest.mark.skipif(shutil.which("ctags") is None, reason="needs Universal Ctags")
-def test_tags_prefer_implementation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tags_prefer_implementation(tmp_path, monkeypatch):
     (tmp_path / "mod.pxd").write_text("cdef int f(int x)\n\ncdef class A:\n    cdef int y\n")
     (tmp_path / "mod.pyx").write_text(
         "IF UNAME_SYSNAME == 'Linux':\n"

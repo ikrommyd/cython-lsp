@@ -50,6 +50,10 @@ line-length = 100
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "PIE", "RUF", "ANN"]
 ignore = ["ANN401", "SIM905"]
+per-file-ignores = { "tests/*" = ["ANN"] }
+
+[tool.ty.src]
+exclude = ["tests"]
 
 [tool.ty.rules]
 missing-type-argument = "error"

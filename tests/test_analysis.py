@@ -1,12 +1,10 @@
 import json
 import os
 import textwrap
-from collections.abc import Iterable
 
 import pytest
 
-from cython_lsp.analysis import Analyzer, FileRef, ModuleRef, Target
-from cython_lsp.model import ModuleIndex
+from cython_lsp.analysis import Analyzer, ModuleRef
 from cython_lsp.project import Project
 from cython_lsp.textutil import blank_code, chain_before
 
@@ -151,11 +149,8 @@ FILES = {
 }
 
 
-Env = tuple[Project, Analyzer, str]
-
-
 @pytest.fixture(scope="module")
-def env(tmp_path_factory: pytest.TempPathFactory) -> Env:
+def env(tmp_path_factory):
     root = tmp_path_factory.mktemp("ws")
     for rel, text in FILES.items():
         path = root / rel
@@ -169,16 +164,12 @@ def env(tmp_path_factory: pytest.TempPathFactory) -> Env:
     return project, Analyzer(project), str(root)
 
 
-def index(env: Env, rel: str) -> ModuleIndex:
+def index(env, rel):
     project, _, root = env
-    idx = project.index(os.path.join(root, rel))
-    assert idx is not None, rel
-    return idx
+    return project.index(os.path.join(root, rel))
 
 
-def at(
-    env: Env, rel: str, needle: str, nth: int = 0, offset: int = 0, mode: str = "impl"
-) -> list[Target]:
+def at(env, rel, needle, nth=0, offset=0, mode="impl"):
     _, analyzer, _ = env
     idx = index(env, rel)
     for i, line in enumerate(idx.lines):
@@ -191,31 +182,31 @@ def at(
     raise AssertionError(needle)
 
 
-def where(targets: Iterable[Target], root: str) -> list[str]:
+def where(targets, root):
     out = []
     for t in targets:
         if isinstance(t, ModuleRef):
             out.append(f"module:{t.name}")
-            continue
-        path = os.path.relpath(t.path, root) if t.path.startswith(root) else t.path
-        out.append(path if isinstance(t, FileRef) else f"{path}:{t.line + 1}")
+        else:
+            path = os.path.relpath(t.path, root) if t.path.startswith(root) else t.path
+            out.append(f"{path}:{t.line + 1}")
     return out
 
 
-def test_pxd_declaration_jumps_to_pyx(env: Env) -> None:
+def test_pxd_declaration_jumps_to_pyx(env):
     root = env[2]
     assert where(at(env, "pkg/shapes.pxd", "area"), root) == ["pkg/shapes.pyx:10"]
     assert where(at(env, "pkg/shapes.pyx", "area"), root) == ["pkg/shapes.pxd:8"]
 
 
-def test_cimported_function_prefers_implementation(env: Env) -> None:
+def test_cimported_function_prefers_implementation(env):
     root = env[2]
     assert where(at(env, "pkg/user.pyx", "make_shape(n)"), root) == ["pkg/shapes.pyx:16"]
     decl = at(env, "pkg/user.pyx", "make_shape(n)", mode="decl")
     assert where(decl, root) == ["pkg/shapes.pxd:11"]
 
 
-def test_typed_local_members(env: Env) -> None:
+def test_typed_local_members(env):
     root = env[2]
     assert where(at(env, "pkg/user.pyx", "s.area", offset=2), root) == ["pkg/shapes.pyx:10"]
     call = at(env, "pkg/shapes.pyx", "scaled(2.0).area", offset=12)
@@ -224,49 +215,48 @@ def test_typed_local_members(env: Env) -> None:
     assert where(member, root) == ["pkg/shapes.pxd:2"]
 
 
-def test_module_alias_and_attribute_chain(env: Env) -> None:
+def test_module_alias_and_attribute_chain(env):
     root = env[2]
     assert where(at(env, "pkg/user.pyx", "sh.make", offset=3), root) == ["pkg/shapes.pyx:16"]
     assert where(at(env, "pkg/user.pyx", ".sides", offset=1), root) == ["pkg/shapes.pxd:6"]
     assert where(at(env, "pkg/user.pyx", "shapes", nth=1), root) == ["module:pkg.shapes"]
 
 
-def test_include_scope(env: Env) -> None:
+def test_include_scope(env):
     root = env[2]
     assert where(at(env, "pkg/helpers.pxi", "make_shape"), root) == ["pkg/shapes.pyx:16"]
     assert where(at(env, "pkg/shapes.pyx", "helper("), root) == ["pkg/helpers.pxi:1"]
 
 
-def test_locals_and_self_attributes(env: Env) -> None:
+def test_locals_and_self_attributes(env):
     root = env[2]
     assert where(at(env, "pkg/user.pyx", "print(i)", offset=6), root) == ["pkg/user.pyx:11"]
     sides = at(env, "pkg/shapes.pyx", "self.sides)", offset=5)
     assert where(sides, root) == ["pkg/shapes.pxd:6"]
 
 
-def test_syntax_error_recovery(env: Env) -> None:
+def test_syntax_error_recovery(env):
     root = env[2]
     idx = env[0].index(os.path.join(root, "pkg/user.pyx"), fresh=True)
-    assert idx is not None
     assert idx.ok
     assert idx.errors
     assert where(at(env, "pkg/user.pyx", "return s", offset=7), root) == ["pkg/user.pyx:8"]
 
 
-def test_prototype_and_template_parameters(env: Env) -> None:
+def test_prototype_and_template_parameters(env):
     root = env[2]
     assert where(at(env, "pkg/proto.pxd", "handle,"), root) == ["pkg/proto.pxd:4"]
     assert where(at(env, "pkg/proto.pxd", "T get"), root) == ["pkg/proto.pxd:5"]
     assert where(at(env, "pkg/proto.pxd", "T* items"), root) == ["pkg/proto.pxd:7"]
 
 
-def test_keyword_arguments(env: Env) -> None:
+def test_keyword_arguments(env):
     root = env[2]
     assert where(at(env, "pkg/proto.pyx", "flags="), root) == ["pkg/proto.pxd:4"]
     assert "pkg/proto.pyx:9" in where(at(env, "pkg/proto.pyx", "count=1"), root)
 
 
-def test_comprehension_lambda_and_constants(env: Env) -> None:
+def test_comprehension_lambda_and_constants(env):
     root = env[2]
     assert where(at(env, "pkg/proto.pyx", "k for"), root) == ["pkg/proto.pyx:10"]
     assert where(at(env, "pkg/proto.pyx", "item +"), root) == ["pkg/proto.pyx:11"]
@@ -274,7 +264,7 @@ def test_comprehension_lambda_and_constants(env: Env) -> None:
     assert where(at(env, "pkg/proto.pyx", "BUFFER_SIZE)"), root) == ["pkg/proto.pyx:7"]
 
 
-def test_imports(env: Env) -> None:
+def test_imports(env):
     root = env[2]
     free = where(at(env, "pkg/proto.pyx", "PyMem_Free"), root)
     malloc = where(at(env, "pkg/proto.pyx", "PyMem_Malloc"), root)
@@ -284,7 +274,7 @@ def test_imports(env: Env) -> None:
     assert where(at(env, "pkg/proto.pyx", "thing()"), root) == ["pkg/proto.pyx:6"]
 
 
-def test_project_layouts(env: Env) -> None:
+def test_project_layouts(env):
     root = env[2]
     numlike = at(env, "pkg/user.pyx", "float64_t")
     assert where(numlike, root) == ["vendor/numlike/__init__.cython-30.pxd:1"]
@@ -292,12 +282,12 @@ def test_project_layouts(env: Env) -> None:
     assert where(at(env, "pkg/_bind.pxd", "bound"), root) == ["pkg/_bind_linux.pyx:1"]
 
 
-def test_old_style_property(env: Env) -> None:
+def test_old_style_property(env):
     root = env[2]
     assert where(at(env, "pkg/proto.pyx", "self._size", offset=5), root) == ["pkg/proto.pyx:21"]
 
 
-def test_completion_and_hover(env: Env) -> None:
+def test_completion_and_hover(env):
     _, analyzer, _ = env
     idx = index(env, "pkg/user.pyx")
     line = next(i for i, t in enumerate(idx.lines) if "s.area" in t)
@@ -306,12 +296,11 @@ def test_completion_and_hover(env: Env) -> None:
     shapes = index(env, "pkg/shapes.pyx")
     cls_line = next(i for i, t in enumerate(shapes.lines) if t.startswith("cdef class"))
     text = analyzer.hover(shapes, cls_line, 11)
-    assert text is not None
     assert "cdef class Shape" in text
     assert "A polygon." in text
 
 
-def test_references(env: Env) -> None:
+def test_references(env):
     _, analyzer, root = env
     idx = index(env, "pkg/shapes.pxd")
     line = next(i for i, t in enumerate(idx.lines) if "make_shape" in t)
@@ -330,14 +319,14 @@ def test_references(env: Env) -> None:
     assert expected <= refs
 
 
-def test_strings_are_blanked() -> None:
+def test_strings_are_blanked():
     code = blank_code("x = '-'.join(y)  # note\ncdef int f \"c_name\"(int a)\n")
     assert "note" not in code
     assert "c_name" not in code
     assert chain_before(code.split("\n")[0], code.index("join")) is None
 
 
-def test_meson_build_folder(env: Env) -> None:
+def test_meson_build_folder(env):
     project, _, root = env
     generated = where(at(env, "pkg/uses_generated.pyx", "generated_fn"), root)
     assert generated == ["build/cp312/pkg/generated.pxi:1"]
@@ -349,7 +338,7 @@ def test_meson_build_folder(env: Env) -> None:
     ]
 
 
-def test_annotations_multiline_scopes_and_local_imports(env: Env) -> None:
+def test_annotations_multiline_scopes_and_local_imports(env):
     root = env[2]
     assert where(at(env, "pkg/misc.pyx", "self.limit", offset=5), root) == ["pkg/misc.pyx:2"]
     assert where(at(env, "pkg/misc.pyx", "child,"), root) == ["pkg/misc.pyx:11"]
@@ -357,7 +346,7 @@ def test_annotations_multiline_scopes_and_local_imports(env: Env) -> None:
     assert where(at(env, "pkg/misc.pyx", "ShapeAlias"), root) == ["pkg/shapes.pyx:3"]
 
 
-def test_constructor_keyword_arguments(env: Env) -> None:
+def test_constructor_keyword_arguments(env):
     root = env[2]
     assert where(at(env, "pkg/misc.pyx", "value=1"), root) == ["pkg/misc.pyx:21"]
     assert where(at(env, "pkg/misc.pyx", "size=2"), root) == ["pkg/misc.pyx:17"]
