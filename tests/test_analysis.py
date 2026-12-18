@@ -113,6 +113,39 @@ FILES = {
     "pkg/templated.pxd": "cdef int from_template(int x)\n",
     "build/cp312/pkg/generated.pxi": "cdef int generated_fn():\n    return 1\n",
     "build/cp312/pkg/templated.pyx": "cdef int from_template(int x):\n    return x\n",
+    "build/cp312/pkg/generated_user.pyx": (
+        'include "extra.pxi"\ncdef int gen_helper():\n    pass\n'
+    ),
+    "pkg/extra.pxi": "y = gen_helper()\n",
+    "pkg/misc.pyx": """
+        class Config:
+            limit: ClassVar[int]
+
+            def get(self):
+                return self.limit
+
+        def check(children):
+            from pkg.shapes import Shape as ShapeAlias
+            ok = all(
+                isinstance(child, ShapeAlias)
+                for child in children
+            )
+            return lambda f: max(
+                f, ok)
+
+        class Base:
+            def __init__(self, size=0):
+                pass
+
+        class Child(Base):
+            def __new__(cls, value=None):
+                pass
+
+            def __init__(self, **kwargs):
+                pass
+
+        z = Child(value=1, size=2)
+    """,
 }
 
 
@@ -300,3 +333,20 @@ def test_meson_build_folder(env):
     templated = where(at(env, "pkg/templated.pxd", "from_template"), root)
     assert templated == ["build/cp312/pkg/templated.pyx:1"]
     assert not any("cp312" in f for f in project.workspace_files)
+    assert where(at(env, "pkg/extra.pxi", "gen_helper"), root) == [
+        "build/cp312/pkg/generated_user.pyx:2"
+    ]
+
+
+def test_annotations_multiline_scopes_and_local_imports(env):
+    root = env[2]
+    assert where(at(env, "pkg/misc.pyx", "self.limit", offset=5), root) == ["pkg/misc.pyx:2"]
+    assert where(at(env, "pkg/misc.pyx", "child,"), root) == ["pkg/misc.pyx:11"]
+    assert where(at(env, "pkg/misc.pyx", "f, ok"), root) == ["pkg/misc.pyx:13"]
+    assert where(at(env, "pkg/misc.pyx", "ShapeAlias"), root) == ["pkg/shapes.pyx:3"]
+
+
+def test_constructor_keyword_arguments(env):
+    root = env[2]
+    assert where(at(env, "pkg/misc.pyx", "value=1"), root) == ["pkg/misc.pyx:21"]
+    assert where(at(env, "pkg/misc.pyx", "size=2"), root) == ["pkg/misc.pyx:17"]

@@ -318,6 +318,12 @@ class _Builder:
             if node.target is not None:
                 self.targets(node.target, container, func)
             self.visit(node.body, container, func)
+        elif (
+            isinstance(node, N.ExprStatNode) and getattr(node.expr, "annotation", None) is not None
+        ):
+            e = node.expr
+            if isinstance(e, E.NameNode):
+                self.declare(e.name, e.pos, container, func, _annotation_name(e.annotation))
         elif isinstance(node, E.ExprNode):
             self.expressions(node, container, func)
         else:
@@ -452,6 +458,9 @@ class _Builder:
         stars = [getattr(node, "star_arg", None), getattr(node, "starstar_arg", None)]
         args += [s for s in stars if isinstance(s, N.PyArgDeclNode)]
         sym.params = scope.params = self.parameters(args, self_type=cls.name if method else None)
+        for prefix, star in zip(("*", "**"), stars, strict=True):
+            if isinstance(star, N.PyArgDeclNode) and star.name in sym.params:
+                sym.params[star.name].detail = prefix + star.name
         if method and scope.params:
             scope.self_name = next(iter(scope.params))
         self.idx.scopes.append(scope)
@@ -545,12 +554,16 @@ class _Builder:
                 stack.extend(getattr(e, attr, None) for attr in e.child_attrs)
 
     def inner_scope(self, pos, func: Scope | None) -> Scope:
-        """A scope for a comprehension or lambda, over the brackets around it."""
+        """A scope for a comprehension or lambda: the brackets around it, or
+        else the rest of its statement."""
         line = min(max(pos[1] - 1, 0), len(self.code) - 1)
         offset = self.idx.offset(line, pos[2]) + 1
         bracket = self.idx.enclosing_bracket(offset) if offset < len(self.idx.code) else None
-        end = self.idx.position(bracket[2])[0] if bracket else line
-        scope = Scope(line, max(end, line), parent=func, transparent=True)
+        if bracket is None:
+            start, end = line, header_end(self.code, line)
+        else:
+            start, end = self.idx.position(bracket[1])[0], self.idx.position(bracket[2])[0]
+        scope = Scope(min(start, line), max(end, line), parent=func, transparent=True)
         if func is not None:
             scope.cls, scope.self_name = func.cls, func.self_name
         self.idx.scopes.append(scope)

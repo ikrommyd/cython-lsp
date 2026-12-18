@@ -391,11 +391,24 @@ class Analyzer:
         out: list[Target] = []
         for t in self.resolve_chain(idx, call_line, [*chain, Seg(m.group(1))]):
             for f in self._signatures(t):
-                if name in f.params:
-                    out.append(f.params[name])
-                elif f.kind in ("struct", "union"):
-                    out += f.members.get(name, ())
+                out += self._parameter(f, name)
         return _dedupe(out)
+
+    def _parameter(self, f: Symbol, name: str, depth: int = 0) -> list[Symbol]:
+        """The parameter ``name`` of ``f``, or of the base class method that an
+        override taking ``**kwargs`` passes it on to."""
+        if name in f.params:
+            return [f.params[name]]
+        if f.kind in ("struct", "union"):
+            return list(f.members.get(name, ()))
+        forwards = any(p.detail.startswith("**") for p in f.params.values())
+        if not forwards or f.parent is None or f.kind != "method" or depth > MAX_DEPTH:
+            return []
+        for base in self._bases(f.parent):
+            for g in self.class_member(base, f.name):
+                if found := self._parameter(g, name, depth + 1):
+                    return found
+        return []
 
     def _signatures(self, t: Target) -> list[Symbol]:
         """What defines the keyword arguments of a call to ``t``."""
@@ -404,7 +417,8 @@ class Analyzer:
         if t.kind in ("struct", "union"):
             return [t]
         if t.kind in CLASS_LIKE:
-            return [m for init in ("__init__", "__cinit__") for m in self.class_member(t, init)]
+            constructors = ("__init__", "__cinit__", "__new__")
+            return [m for init in constructors for m in self.class_member(t, init)]
         if t.kind in ("function", "method", "typedef"):
             return [t, *(c for c in self.counterparts(t) if c.kind == t.kind)]
         return []
@@ -501,8 +515,7 @@ class Analyzer:
         w = word_at(idx.code_lines[line], col)
         if w is None or w[0] == "as":
             return []
-        b = idx.bindings.get(w[0])
-        if b is not None and b.line == line:
+        if isinstance(b := idx.defs.get((line, w[1])), Binding):
             return self.prefer(self.resolve_binding(b), mode)
         module = self.p.absolute(m.group(3), len(m.group(2)), idx.path)
         return self.prefer(self.module_member(module, w[0], idx.path), mode)

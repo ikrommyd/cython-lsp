@@ -485,13 +485,15 @@ class Project:
         if not known:
             # Not indexed yet: index the files next to it that mention it.
             folder, name = os.path.split(pxi)
-            try:
-                entries = sorted(os.listdir(folder))
-            except OSError:
-                entries = []
-            for entry in entries:
-                if entry.endswith(CYTHON_EXTS) and entry != name:
-                    path = os.path.join(folder, entry)
+            for d in (folder, *self.mirrors(folder)):
+                try:
+                    entries = sorted(os.listdir(d))
+                except OSError:
+                    continue
+                for entry in entries:
+                    path = os.path.join(d, entry)
+                    if not entry.endswith(CYTHON_EXTS) or path == pxi:
+                        continue
                     try:
                         with open(path, encoding="utf-8", errors="replace") as f:
                             if name not in f.read():
