@@ -211,6 +211,7 @@ def test_interpreter(tmp_path):
 
 def test_interpreter_on_path(monkeypatch):
     monkeypatch.setattr(project_module.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(project_module.sys, "platform", "linux")
     assert _interpreter(None, None) == "/bin/python3"
     monkeypatch.setattr(project_module.sys, "platform", "win32")
     assert _interpreter(None, None) == "/bin/python"  # Windows environments have no python3

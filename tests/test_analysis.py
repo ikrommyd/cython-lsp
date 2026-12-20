@@ -215,6 +215,7 @@ def where(targets, root):
             out.append(f"module:{t.name}")
         else:
             path = os.path.relpath(t.path, root) if t.path.startswith(root) else t.path
+            path = path.replace(os.sep, "/")
             out.append(f"{path}:{t.line + 1}")
     return out
 
@@ -294,8 +295,8 @@ def test_imports(env):
     root = env[2]
     free = where(at(env, "pkg/proto.pyx", "PyMem_Free"), root)
     malloc = where(at(env, "pkg/proto.pyx", "PyMem_Malloc"), root)
-    assert free[0].split(":")[0].endswith(os.path.join("cpython", "mem.pxd"))
-    assert malloc[0].split(":")[0].endswith(os.path.join("cpython", "mem.pxd"))
+    assert free[0].rsplit(":", 1)[0].endswith("cpython/mem.pxd")
+    assert malloc[0].rsplit(":", 1)[0].endswith("cpython/mem.pxd")
     assert where(at(env, "pkg/proto.pyx", "missing_module_xyz.call"), root) == ["pkg/proto.pyx:5"]
     assert where(at(env, "pkg/proto.pyx", "thing()"), root) == ["pkg/proto.pyx:6"]
 
@@ -332,7 +333,8 @@ def test_references(env):
     line = next(i for i, t in enumerate(idx.lines) if "make_shape" in t)
     col = idx.lines[line].index("make_shape")
     refs = {
-        (os.path.relpath(f, root), ln + 1) for f, ln, _, _ in analyzer.references(idx, line, col)
+        (os.path.relpath(f, root).replace(os.sep, "/"), ln + 1)
+        for f, ln, _, _ in analyzer.references(idx, line, col)
     }
     expected = {
         ("pkg/shapes.pxd", 11),
@@ -449,7 +451,10 @@ def test_module_references_on_import_lines(env):
     _, analyzer, root = env
     idx = index(env, "pkg/regress.pyx")
     col = idx.lines[0].index("shapes")
-    refs = {(os.path.relpath(f, root), ln + 1) for f, ln, _, _ in analyzer.references(idx, 0, col)}
+    refs = {
+        (os.path.relpath(f, root).replace(os.sep, "/"), ln + 1)
+        for f, ln, _, _ in analyzer.references(idx, 0, col)
+    }
     assert {("pkg/regress.pyx", 1), ("pkg/user.pyx", 1), ("pkg/user.pyx", 2)} <= refs
 
 
