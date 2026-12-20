@@ -22,9 +22,10 @@ The server looks for cimported modules (numpy, libc, ...) in the project's `.ven
 the active virtualenv or conda env, then `python3` (`python` on Windows) on `PATH`. To
 point it somewhere else, use the `python` and `extraPaths` initialization options.
 
-The editor extensions below are built from a clone of this repository
-(`git clone https://github.com/ikrommyd/cython-lsp`). For development, `uv sync` sets up
-everything, then `uv run pytest`.
+The editor extensions below are built from `editors/`, which is in a clone of this
+repository (`git clone https://github.com/ikrommyd/cython-lsp`) and in the sdist on PyPI
+(`pip download --no-deps --no-binary :all: cython-lsp`, then unpack the `.tar.gz`). For
+development, `uv sync` sets up everything, then `uv run pytest`.
 
 ## Tags for Vim and Neovim
 
