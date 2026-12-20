@@ -51,8 +51,10 @@ _IMPORT_LINE = re.compile(r"^(\s*c?import\s+)(.*)$")
 _IMPORT_ITEM = re.compile(r"([\w.]+)(?:\s+as\s+(\w+))?")
 _KEYWORD_ARGUMENT = re.compile(r"\s*=(?!=)")
 _CALLEE = re.compile(r"([^\W\d]\w*)\s*$")
-_DEFINES = re.compile(r"\b(?:def|cdef|cpdef|class|lambda)\b")
+# Before the name a definition defines: "cdef int f(", but not "cdef T t = f(".
+_DEFINES = re.compile(r"\b(?:def|cdef|cpdef|class)\b[^=]*$")
 MAX_DEPTH = 8
+_TYPED_KINDS = ("variable", "property", "parameter", "typedef")
 
 
 @dataclass(frozen=True)
@@ -108,12 +110,14 @@ class Analyzer:
         """The indexes whose module-level names are visible in ``idx``."""
         return self._cached(("scope", id(idx)), lambda: self._scope_indexes(idx))
 
-    def _scope_indexes(self, idx: ModuleIndex) -> list[ModuleIndex]:
+    def _scope_indexes(
+        self, idx: ModuleIndex, including: frozenset[str] = frozenset()
+    ) -> list[ModuleIndex]:
         out, seen = [idx], {idx.path}
         if idx.kind == "pxi":
             for user in self.p.includers_of(idx.path)[:1]:
-                if (uix := self.p.index(user)) is not None:
-                    for s in self.scope_indexes(uix):
+                if user not in including and (uix := self.p.index(user)) is not None:
+                    for s in self._scope_indexes(uix, including | {idx.path}):
                         if s.path not in seen:
                             seen.add(s.path)
                             out.append(s)
@@ -287,7 +291,7 @@ class Analyzer:
             return []
         if t.kind in CLASS_LIKE:
             return list(self.class_member(t, name))
-        if t.type_name and t.kind in ("variable", "property", "parameter", "typedef"):
+        if t.type_name and t.kind in _TYPED_KINDS:
             types = self.resolve_type(self.p.index(t.path), t.line, t.type_name, depth + 1)
             return [m for c in types for m in self.class_member(c, name)]
         return []
@@ -631,6 +635,8 @@ class Analyzer:
                     found: list[Target] = [d]
                 elif isinstance(d, Binding):
                     found = self.resolve_binding(d)
+                elif (special := self._special(ix, ln, c, "impl")) is not None:
+                    found = special  # a module path on an import line
                 else:
                     found = self.resolve_at(ix, ln, c, name) or []
                 if keys & {self._ref_key(t) for t in found}:
@@ -678,11 +684,12 @@ class Analyzer:
                 for name in self.p.submodules(v.files):
                     out.setdefault(name, (name, "module", ""))
             elif isinstance(v, Symbol):
-                classes = (
-                    [v]
-                    if v.kind in CLASS_LIKE
-                    else self.resolve_type(self.p.index(v.path), v.line, v.type_name)
-                )
+                if v.kind in CLASS_LIKE:
+                    classes = [v]
+                elif v.kind in _TYPED_KINDS:
+                    classes = self.resolve_type(self.p.index(v.path), v.line, v.type_name)
+                else:
+                    classes = []
                 for c in classes:
                     for name, sym in self.all_members(c).items():
                         out.setdefault(name, (name, sym.kind, sym.detail))

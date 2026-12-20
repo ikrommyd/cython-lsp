@@ -73,7 +73,7 @@ class CythonServer(LanguageServer):
         if idx is not None:
             return idx.lines
         try:
-            with open(path, encoding="utf-8", errors="replace") as f:
+            with open(path, encoding="utf-8-sig", errors="replace") as f:
                 return f.read().split("\n")
         except OSError:
             return []
@@ -121,8 +121,9 @@ class CythonServer(LanguageServer):
         if not path or not path.endswith(CYTHON_EXTS) or self.project is None:
             return None, None
         path = norm(path)
-        doc = self.workspace.get_text_document(uri)
-        self.project.set_open(path, doc.version or 0, doc.source)
+        if uri in self.workspace.text_documents:
+            doc = self.workspace.get_text_document(uri)
+            self.project.set_open(path, doc.version or 0, doc.source)
         return path, self.project.index(path, fresh=True)
 
     def ready(self, uri: str) -> tuple[ModuleIndex, Analyzer] | None:
@@ -145,6 +146,8 @@ class CythonServer(LanguageServer):
         timer.start()
 
     def publish_diagnostics(self, uri: str) -> None:
+        if uri not in self.workspace.text_documents:  # closed meanwhile
+            return
         try:
             path, idx = self.document(uri)
         except Exception:

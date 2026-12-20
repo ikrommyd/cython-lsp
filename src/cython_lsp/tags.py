@@ -226,7 +226,7 @@ class _CythonTagger:
     def tags(self, path: str) -> tuple[list[tuple[str, str, str, str]], set[tuple[str, str]]]:
         """This file's tags as (name, scope, path, tag line), and the (name, scope)
         pairs defined in the files it includes."""
-        with open(path, encoding="utf-8", errors="replace") as f:
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
             text = f.read()
         lines = text.split("\n")
         source = FileSourceDescriptor(os.path.abspath(path), path)

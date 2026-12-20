@@ -13,11 +13,11 @@ from Cython.Compiler import ExprNodes as E
 from Cython.Compiler import Nodes as N
 from Cython.Compiler.Main import CompilationOptions, Context
 from Cython.Compiler.Parsing import p_module
-from Cython.Compiler.Scanning import FileSourceDescriptor, PyrexScanner
+from Cython.Compiler.Scanning import PyrexScanner, StringSourceDescriptor
 from Cython.Compiler.Symtab import ModuleScope
 
 from .model import Binding, ModuleIndex, Scope, Symbol, SyntaxIssue
-from .textutil import blank_code, block_end, header_end, header_text
+from .textutil import blank_code, block_end, header_end, header_text, indent_of
 
 # Cython's parse tree nodes get their attributes from keyword arguments, so a type
 # checker cannot see them.
@@ -78,11 +78,14 @@ class CythonIndexer:
             if not hasattr(Errors.threadlocal, "cython_errors_stack"):
                 Errors.init_thread()  # Cython 3.0 leaves this to its compiler driver
             try:
+                code = "\n".join(lines)
                 with self.lock, Errors.local_errors(ignore=True):
                     scope = ModuleScope("m", parent_module=None, context=self.context)
+                    # Errors quote their line from the source descriptor: from this
+                    # text, not from a file on disk, which may differ or not exist.
                     scanner = PyrexScanner(
-                        io.StringIO("\n".join(lines)),
-                        FileSourceDescriptor(path, path),
+                        io.StringIO(code),
+                        StringSourceDescriptor(path, code),
                         scope=scope,
                         context=self.context,
                         source_encoding="utf-8",
@@ -101,7 +104,7 @@ class CythonIndexer:
                     header = False
                 if line is None:
                     return None
-                lines[line] = _neutralize(lines[line], header)
+                lines[line] = _neutralize(lines, line, header)
                 done.add(line)
             except Exception:
                 return None
@@ -112,10 +115,16 @@ def _previous_code_line(lines: list[str], line: int, done: set[int]) -> int | No
     return next((i for i in range(line - 1, -1, -1) if lines[i].strip() and i not in done), None)
 
 
-def _neutralize(line: str, header: bool) -> str:
-    indent = line[: len(line) - len(line.lstrip())]
-    code = line.split("#", 1)[0].rstrip()
-    return indent + ("if 1:" if header and code.endswith(":") else "pass")
+def _neutralize(lines: list[str], line: int, header: bool) -> str:
+    """A statement to put in place of ``lines[line]``: ``if 1:`` for the header
+    of a block, so that its body stays valid, else ``pass``."""
+    text = lines[line]
+    indent = indent_of(text)
+    if header and text.split("#", 1)[0].rstrip().endswith(":"):
+        body = next((t for t in lines[line + 1 :] if t.strip()), "")
+        if indent_of(body) > indent:
+            return text[:indent] + "if 1:"
+    return text[:indent] + "pass"
 
 
 def _declared(d: Node) -> Node | None:
@@ -353,7 +362,7 @@ class _Builder:
         elif isinstance(node, N.GlobalNode):
             if func is not None:
                 func.globals.update(node.names)
-        elif isinstance(node, (N.ForInStatNode, N.ForFromStatNode)):
+        elif isinstance(node, (N.ForInStatNode, N.AsyncForStatNode, N.ForFromStatNode)):
             self.targets(node.target, container, func)
             self.expressions(getattr(node, "iterator", None), container, func)
             self.visit(node.body, container, func)

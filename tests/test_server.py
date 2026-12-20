@@ -152,3 +152,26 @@ def test_lint_on_open_and_save(tmp_path: Path):
         assert [d["range"]["start"]["line"] for d in found] == [0, 1]
     finally:
         c.close()
+
+
+def test_unopened_documents_follow_the_disk(tmp_path: Path):
+    path = tmp_path / "mod.pyx"
+    path.write_text("cdef int first():\n    return 1\n")
+    uri = path.as_uri()
+    c = Client(tmp_path)
+    try:
+        c.send(
+            "initialize",
+            {"processId": os.getpid(), "rootUri": tmp_path.as_uri(), "capabilities": {}},
+        )
+        c.send("initialized", {}, request=False)
+        symbols = c.send("textDocument/documentSymbol", {"textDocument": {"uri": uri}})
+        assert [s["name"] for s in symbols] == ["first"]
+        path.write_text("cdef int second():\n    return 2\n")
+        symbols = c.send("textDocument/documentSymbol", {"textDocument": {"uri": uri}})
+        assert [s["name"] for s in symbols] == ["second"]
+        # Saving a file that is not open publishes nothing.
+        c.send("textDocument/didSave", {"textDocument": {"uri": uri}}, request=False)
+        assert c.send("textDocument/documentSymbol", {"textDocument": {"uri": uri}})
+    finally:
+        c.close()

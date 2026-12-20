@@ -6,7 +6,7 @@ import pytest
 
 from cython_lsp.analysis import Analyzer, ModuleRef
 from cython_lsp.project import Project
-from cython_lsp.textutil import blank_code, chain_before
+from cython_lsp.textutil import Seg, blank_code, chain_before
 
 FILES = {
     "pkg/__init__.py": "",
@@ -146,6 +146,32 @@ FILES = {
 
         z = Child(value=1, size=2)
     """,
+    "pkg/regress.pyx": """
+        from pkg.shapes cimport Shape, make_shape, Point
+
+
+        async def walk(items):
+            async for item in items:
+                print(item)
+
+
+        def cast(obj):
+            name = make_shape.__name__
+            return (<Shape>obj).sides
+
+
+        def build():
+            cdef Point p = Point(x=1, y=2)
+            return p
+    """,
+    "pkg/pyside.py": """
+        import os
+
+        os.environ["X"] = "1"
+        table = {}
+        table[os.sep] = 1
+    """,
+    "pkg/bom.pyx": "\ufeffcdef int with_bom():\n    return 1\n",
 }
 
 
@@ -350,3 +376,97 @@ def test_constructor_keyword_arguments(env):
     root = env[2]
     assert where(at(env, "pkg/misc.pyx", "value=1"), root) == ["pkg/misc.pyx:21"]
     assert where(at(env, "pkg/misc.pyx", "size=2"), root) == ["pkg/misc.pyx:17"]
+
+
+def test_async_for_target(env):
+    root = env[2]
+    assert where(at(env, "pkg/regress.pyx", "print(item)", offset=6), root) == ["pkg/regress.pyx:5"]
+
+
+def test_cast_in_the_middle_of_a_line(env):
+    _, analyzer, _ = env
+    assert chain_before("y = (<Foo>x).bar", 13) == [Seg("<cast>", cast="Foo")]
+    assert chain_before("if (x).bar", 7) is None
+    idx = index(env, "pkg/regress.pyx")
+    line = next(i for i, t in enumerate(idx.lines) if "(<Shape>obj)" in t)
+    col = idx.lines[line].index(".sides") + 1
+    assert "sides" in {n for n, _, _ in analyzer.completions(idx, line, col)}
+
+
+def test_no_members_for_a_function_itself(env):
+    _, analyzer, _ = env
+    idx = index(env, "pkg/regress.pyx")
+    line = next(i for i, t in enumerate(idx.lines) if "make_shape.__name__" in t)
+    col = idx.lines[line].index("__name__")
+    assert analyzer.completions(idx, line, col) == []
+
+
+def test_python_assignments_declare_only_their_targets(env):
+    idx = index(env, "pkg/pyside.py")
+    assert set(idx.symbols) == {"table"}
+    assert set(idx.bindings) == {"os"}
+
+
+def test_byte_order_mark(env):
+    idx = index(env, "pkg/bom.pyx")
+    assert idx.ok and not idx.errors
+    assert [(s.name, s.line, s.col) for s in idx.children] == [("with_bom", 0, 9)]
+
+
+def test_includes_that_include_each_other(tmp_path):
+    (tmp_path / "a.pxi").write_text('include "b.pxi"\ncdef int fa():\n    return 1\n')
+    (tmp_path / "b.pxi").write_text('include "a.pxi"\ncdef int fb():\n    return fa()\n')
+    (tmp_path / "self.pxi").write_text('include "self.pxi"\nx = 1\n')
+    project = Project(str(tmp_path))
+    project.scan_workspace()
+    analyzer = Analyzer(project)
+    b = project.index(str(tmp_path / "b.pxi"))
+    assert where(analyzer.definition(b, 2, 11), str(tmp_path)) == ["a.pxi:2"]
+    own = project.index(str(tmp_path / "self.pxi"))
+    assert analyzer.scope_indexes(own) == [own]
+
+
+def test_deleted_file_is_forgotten(tmp_path):
+    path = tmp_path / "gone.pyx"
+    path.write_text("cdef int gone_fn():\n    return 1\n")
+    project = Project(str(tmp_path))
+    project.scan_workspace()
+    assert "gone_fn" in project.names()
+    path.unlink()
+    assert project.index(str(path)) is None
+    assert "gone_fn" not in project.names()
+
+
+def test_keyword_argument_in_an_initializer(env):
+    assert where(at(env, "pkg/regress.pyx", "x=1"), env[2]) == ["pkg/shapes.pxd:2"]
+
+
+def test_module_references_on_import_lines(env):
+    _, analyzer, root = env
+    idx = index(env, "pkg/regress.pyx")
+    col = idx.lines[0].index("shapes")
+    refs = {(os.path.relpath(f, root), ln + 1) for f, ln, _, _ in analyzer.references(idx, 0, col)}
+    assert {("pkg/regress.pyx", 1), ("pkg/user.pyx", 1), ("pkg/user.pyx", 2)} <= refs
+
+
+def test_reopened_buffer(tmp_path):
+    project = Project(str(tmp_path))
+    path = str(tmp_path / "m.pyx")
+    project.set_open(path, 1, "cdef int aa():\n    pass\n")
+    assert "aa" in project.index(path).symbols
+    project.set_closed(path)
+    project.set_open(path, 1, "cdef int bb():\n    pass\n")  # the same version and length
+    assert "bb" in project.index(path).symbols
+
+
+def test_unsaved_buffer(tmp_path):
+    # Cython quotes the source line of warnings and errors; the file does not exist,
+    # and a header being typed at the end has no body yet.
+    project = Project(str(tmp_path))
+    path = str(tmp_path / "new.pyx")
+    text = "cdef struct S:\n    int\n\ncdef int ok():\n    pass\n\ndef broken(:\n"
+    project.set_open(path, 1, text)
+    idx = project.index(path, fresh=True)
+    assert idx.ok
+    assert sorted(idx.symbols) == ["S", "ok"]
+    assert idx.errors[0].line == 6

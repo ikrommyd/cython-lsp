@@ -119,7 +119,7 @@ class _Builder:
             members = container.members if container is not None else self.idx.symbols
             kind = "property" if container is not None else "variable"
             for n in (n for t in targets for n in ast.walk(t)):
-                if isinstance(n, ast.Name) and n.id not in members:
+                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id not in members:
                     line = n.lineno - 1
                     col = self.col(line, n.col_offset)
                     sym = self.make(n.id, kind, line, col, container, type_name=annotation)

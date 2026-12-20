@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import keyword
 import re
 from textwrap import dedent
 from typing import NamedTuple
@@ -132,7 +133,7 @@ def chain_before(line: str, start: int) -> list[Seg] | None:
             return None
         suffix = None
         if line[j] in ")]":
-            close = line[j]
+            close, end = line[j], j
             depth, k = 0, j
             while k >= 0:
                 if line[k] in ")]":
@@ -147,8 +148,10 @@ def chain_before(line: str, start: int) -> list[Seg] | None:
             suffix = "call" if close == ")" else "index"
             j = _skip_space(line, k - 1)
             m = _TAIL_IDENT.search(line, 0, j + 1) if j >= 0 else None
+            if m is not None and keyword.iskeyword(m.group()):  # "return (x).y"
+                m = None
             if m is None:
-                cast = _CAST.match(line[k + 1 : j]) if close == ")" else None
+                cast = _CAST.match(line[k + 1 : end]) if close == ")" else None
                 if cast is None:
                     return None
                 segs.append(Seg("<cast>", cast=cast.group(1)))

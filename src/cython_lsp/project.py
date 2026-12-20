@@ -232,19 +232,24 @@ class Project:
         with self._lock:
             text = None
             if path in self._open:
-                version, text = self._open[path]
-                key: tuple[object, ...] = ("open", version, len(text))
+                # The text, not the version: a document reopened starts its versions over.
+                text = self._open[path][1]
+                key: tuple[object, ...] = ("open", text)
             else:
                 try:
                     st = os.stat(path)
                 except OSError:
+                    if self._cache.pop(path, None) is not None:
+                        self._good.pop(path, None)
+                        self._names = None
+                        self.generation += 1
                     return None
                 key = (st.st_mtime_ns, st.st_size)
             hit = self._cache.get(path)
             if hit is None or hit[0] != key:
                 if text is None:
                     try:
-                        with open(path, encoding="utf-8", errors="replace") as f:
+                        with open(path, encoding="utf-8-sig", errors="replace") as f:
                             text = f.read()
                     except OSError:
                         return None
