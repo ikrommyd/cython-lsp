@@ -73,6 +73,9 @@ editors/       vscode (TypeScript, .vsix) and zed (Rust/wasm, tree-sitter-cython
 - Inside the server, positions are 0-based lines and code-point columns. Only `server.py`
   converts to and from the client's UTF-16.
 - Never reorder `TOKEN_TYPES`, only append to it: the order is part of the protocol.
+- CI builds the editor extensions on Linux, macOS and Windows but does not test them. Keep
+  `npm ci && npm run package` in `editors/vscode` and
+  `cargo build --locked --release --target wasm32-wasip2` in `editors/zed` working.
 - `Project.generation` changes whenever an index changes, and that clears the analyzer's
   memo. Cache only through `Analyzer._cached`, or something keyed on the generation.
 - Some names stay unresolved by design, so don't chase them:

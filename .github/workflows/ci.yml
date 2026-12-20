@@ -45,3 +45,25 @@ jobs:
       - name: Install Universal Ctags
         run: sudo apt-get update && sudo apt-get install -y universal-ctags
       - run: uv run --locked --with cython==3.0.12 --with pygls==2.0.0 pytest
+
+  editors:
+    name: ${{ matrix.os }}, editor extensions
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - name: Build the VS Code extension
+        working-directory: editors/vscode
+        run: npm ci && npm run package
+      - name: Build the Zed extension
+        working-directory: editors/zed
+        run: rustup target add wasm32-wasip2 && cargo build --locked --release --target wasm32-wasip2
