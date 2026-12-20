@@ -1,11 +1,145 @@
+import os
 import shutil
+import subprocess
+import textwrap
 
 import pytest
 
-from cython_lsp.tags import main
+from cython_lsp import tags as tags_module
+from cython_lsp.tags import _CythonTagger, _parse_ctags, _write, main
+
+needs_ctags = pytest.mark.skipif(shutil.which("ctags") is None, reason="needs Universal Ctags")
+
+SAMPLE = """
+include "inc.pxi"
+ctypedef fused number:
+    int
+    double
+ctypedef int myint
+ctypedef int (no_name)
+cdef struct Point:
+    double x
+cdef union U:
+    int i
+cdef enum Color:
+    RED
+cdef enum:
+    ANON
+cdef extern from "x.h":
+    cdef cppclass Box:
+        int get()
+    void proto(int)
+    int (*fp)(int)
+    int (also_no_name)(int)
+cdef int a, b
+cdef int (not_a_name)(int x):
+    return x
+x = y = 1
+first, second = 1, 2
+print(x)
+if x:
+    inside = 1
+
+@decorator
+def decorated():
+    pass
+
+@decorator
+def \\
+        spread():
+    pass
+
+class Py:
+    attr = 1
+
+cdef class Ext:
+    cdef int field
+    property old:
+        def __get__(self):
+            return 1
+    cpdef int method(self):
+        def inner():
+            pass
+"""
 
 
-@pytest.mark.skipif(shutil.which("ctags") is None, reason="needs Universal Ctags")
+def tag_files(root, files):
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(textwrap.dedent(text).lstrip("\n"))
+
+
+def read_tags(path):
+    lines = path.read_text().splitlines()
+    assert lines[0].startswith("!_TAG_FILE_FORMAT")
+    return [tuple(line.split("\t")[:2]) for line in lines if not line.startswith("!_")]
+
+
+def test_cython_tagger(tmp_path, monkeypatch):
+    tag_files(tmp_path, {"m.pyx": SAMPLE, "inc.pxi": "cdef int from_include = 1\n"})
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delattr(tags_module.Errors.threadlocal, "cython_errors_stack", raising=False)
+    own, included = _CythonTagger().tags("m.pyx")
+    assert [
+        (name, owner, line.split(';"\t')[1].split("\t")[0]) for name, owner, _, line in own
+    ] == [
+        ("number", "", "t"),
+        ("myint", "", "t"),
+        ("Point", "", "s"),
+        ("x", "struct:Point", "m"),
+        ("U", "", "u"),
+        ("i", "union:U", "m"),
+        ("Color", "", "g"),
+        ("RED", "enum:Color", "e"),
+        ("ANON", "", "e"),
+        ("Box", "", "c"),
+        ("get", "class:Box", "p"),
+        ("proto", "", "p"),
+        ("fp", "", "v"),
+        ("a", "", "v"),
+        ("b", "", "v"),
+        ("x", "", "v"),
+        ("y", "", "v"),
+        ("inside", "", "v"),
+        ("decorated", "", "f"),
+        ("spread", "", "f"),
+        ("Py", "", "c"),
+        ("attr", "class:Py", "v"),
+        ("Ext", "", "c"),
+        ("field", "class:Ext", "m"),
+        ("old", "class:Ext", "m"),
+        ("method", "class:Ext", "m"),
+    ]
+    assert included == {("from_include", "")}
+    lines = {name: line for name, _, _, line in own}
+    assert "/^def decorated():$/" in lines["decorated"]  # not the decorator's line
+    assert "/^@decorator$/" in lines["spread"]  # no def line to find
+    assert lines["x"].endswith('/^x = y = 1$/;"\tv')
+
+
+def test_write_and_parse(tmp_path, monkeypatch):
+    ctags = b'!_TAG_FILE_FORMAT\t2\t/x/\n\nf\ta.c\t/^int f(void)$/;"\tf\n'
+    assert _parse_ctags(ctags) == [("f", "a.c", 'f\ta.c\t/^int f(void)$/;"\tf')]
+    tag = ("f", "a.c", "f\ta.c\t/^f$/")
+    assert _write(str(tmp_path / "tags"), [tag, tag]) == 1  # once
+
+    def fail(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", fail)
+    with pytest.raises(OSError):
+        _write(str(tmp_path / "tags"), [tag])
+    assert sorted(os.listdir(tmp_path)) == ["tags"]  # no temporary file left
+
+
+def test_no_ctags(monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    with pytest.raises(SystemExit, match="not on PATH"):
+        main([])
+
+
+@needs_ctags
 def test_tags_prefer_implementation(tmp_path, monkeypatch):
     (tmp_path / "mod.pxd").write_text("cdef int f(int x)\n\ncdef class A:\n    cdef int y\n")
     (tmp_path / "mod.pyx").write_text(
@@ -19,7 +153,46 @@ def test_tags_prefer_implementation(tmp_path, monkeypatch):
     (tmp_path / "helper.c").write_text("int helper(void) { return 0; }\n")
     monkeypatch.chdir(tmp_path)
     main(["-o", str(tmp_path / "tags")])
-    tags = {tuple(line.split("\t")[:2]) for line in (tmp_path / "tags").read_text().splitlines()}
+    tags = set(read_tags(tmp_path / "tags"))
     assert {("f", "mod.pyx"), ("A", "mod.pyx"), ("get", "mod.pyx"), ("helper", "helper.c")} <= tags
     assert ("f", "mod.pxd") not in tags
     assert ("y", "mod.pxd") in tags
+
+
+@needs_ctags
+def test_tags_of_a_git_repository(tmp_path, monkeypatch):
+    tag_files(
+        tmp_path,
+        {
+            "pkg/py.pxd": "cdef int from_python\n",
+            "pkg/py.py": "from_python = 1\n",
+            "pkg/broken.pyx": "def broken(:\n    pass\n",
+            "pkg/gen.c": "/* Generated by Cython 3.1 */\nint generated(void) { return 0; }\n",
+            "pkg/api.c": "#ifdef A\nint twice(void) {}\n#else\nint twice(void) {}\n#endif\n",
+            "README.md": "# not tagged\n",
+            "build/out.pyx": "def ignored():\n    pass\n",
+            ".gitignore": "build/\n",
+        },
+    )
+    os.symlink(tmp_path / "pkg/py.py", tmp_path / "pkg/link.py")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    monkeypatch.chdir(tmp_path / "pkg")
+    main([])
+    tags = read_tags(tmp_path / "tags")
+    assert ("broken", "pkg/broken.pyx") in tags  # by ctags, as Cython cannot parse it
+    assert ("from_python", "pkg/py.py") in tags
+    assert ("from_python", "pkg/py.pxd") not in tags
+    assert tags.count(("twice", "pkg/api.c")) == 1
+    assert not {path for _, path in tags} & {"pkg/gen.c", "pkg/link.py", "build/out.pyx"}
+
+    main(["--keep-pxd", "--no-submodules"])
+    assert ("from_python", "pkg/py.pxd") in read_tags(tmp_path / "tags")
+
+
+@needs_ctags
+def test_ctags_failure(tmp_path, monkeypatch):
+    (tmp_path / "a.c").write_text("int a;\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(tags_module, "CTAGS_ARGS", ["--no-such-option", *tags_module.CTAGS_ARGS])
+    with pytest.raises(SystemExit, match="ctags exited with"):
+        main(["-o", str(tmp_path / "tags")])

@@ -7,6 +7,7 @@ import os
 import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from itertools import pairwise
 from textwrap import dedent
 from typing import Any, Literal, TypeVar
 
@@ -347,22 +348,16 @@ class Analyzer:
         return out
 
     def resolve_chain(self, idx: ModuleIndex, line: int, segs: list[Seg]) -> list[Target]:
-        values: list[Target] = []
-        for i, seg in enumerate(segs):
-            if i == 0:
-                found = (
-                    list(self.resolve_type(idx, line, seg.cast))
-                    if seg.cast
-                    else self.lookup(idx, line, seg.name)
-                )
-            else:
-                found = [m for t in values for m in self.members(t, seg.name)]
-            if i == len(segs) - 1:
-                return _dedupe(found)
-            values = self.apply(found, seg.suffix)
-            if not values:
-                break
-        return []
+        first = segs[0]
+        found: list[Target] = (
+            list(self.resolve_type(idx, line, first.cast))
+            if first.cast
+            else self.lookup(idx, line, first.name)
+        )
+        for before, seg in pairwise(segs):
+            values = self.apply(found, before.suffix)
+            found = [m for t in values for m in self.members(t, seg.name)]
+        return _dedupe(found)
 
     def resolve_at(self, idx: ModuleIndex, line: int, start: int, name: str) -> list[Target] | None:
         """What the name at ``(line, start)`` refers to.
@@ -759,9 +754,7 @@ class Analyzer:
         if isinstance(d, Symbol):
             return d, DECLARATION
         if isinstance(d, Binding):
-            key: Key = ("binding", id(d))
-            if key not in memo:
-                memo[key] = self.resolve_binding(d)
+            found = self.resolve_binding(d)
         else:
             chain = chain_before(idx.code_lines[line], col)
             if chain is None:
@@ -772,10 +765,15 @@ class Analyzer:
             if params is not None:
                 return (params[0] if params else None), 0
             scope = idx.scope_at(line)
-            key = (id(scope) if scope else ("class", id(idx.class_at(line))), tuple(chain), name)
+            key: Key = (
+                id(scope) if scope else ("class", id(idx.class_at(line))),
+                tuple(chain),
+                name,
+            )
             if key not in memo:
                 memo[key] = self.resolve_chain(idx, line, [*chain, Seg(name)])
-        return (memo[key][0] if memo[key] else None), 0
+            found = memo[key]
+        return (found[0] if found else None), 0
 
     @staticmethod
     def _module_spans(idx: ModuleIndex) -> dict[int, list[tuple[int, int]]]:

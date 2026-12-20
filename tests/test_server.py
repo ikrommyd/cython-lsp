@@ -5,7 +5,14 @@ import os
 import subprocess
 import sys
 import textwrap
+import threading
 from pathlib import Path
+
+from lsprotocol import types as T
+
+from cython_lsp.analysis import FileRef, ModuleRef
+from cython_lsp.project import ModuleFiles
+from cython_lsp.server import CythonServer, initialize, initialized, workspace_symbol
 
 
 class Client:
@@ -63,7 +70,7 @@ class Client:
         self.proc.wait(timeout=10)
 
 
-def test_stdio_utf16(tmp_path: Path):
+def test_stdio_utf16(tmp_path):
     (tmp_path / "mod.pxd").write_text("cdef int helper(int n)\n")
     (tmp_path / "mod.pyx").write_text("cdef int helper(int n):\n    return n\n")
     src = textwrap.dedent("""\
@@ -130,7 +137,7 @@ def test_stdio_utf16(tmp_path: Path):
         c.close()
 
 
-def test_lint_on_open_and_save(tmp_path: Path):
+def test_lint_on_open_and_save(tmp_path):
     path = tmp_path / "mod.pyx"
     path.write_text("import os\n\ncdef int f(int x):\n    return x\n")
     uri = path.as_uri()
@@ -154,7 +161,7 @@ def test_lint_on_open_and_save(tmp_path: Path):
         c.close()
 
 
-def test_unopened_documents_follow_the_disk(tmp_path: Path):
+def test_unopened_documents_follow_the_disk(tmp_path):
     path = tmp_path / "mod.pyx"
     path.write_text("cdef int first():\n    return 1\n")
     uri = path.as_uri()
@@ -175,3 +182,162 @@ def test_unopened_documents_follow_the_disk(tmp_path: Path):
         assert c.send("textDocument/documentSymbol", {"textDocument": {"uri": uri}})
     finally:
         c.close()
+
+
+def test_every_request(tmp_path):
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg/__init__.py").write_text("")
+    (tmp_path / "pkg/mod.pxd").write_text("cdef int helper(int n)\n")
+    (tmp_path / "pkg/mod.pyx").write_text("cdef int helper(int n):\n    return n\n")
+    (tmp_path / "pkg/part.pxi").write_text("cdef int _hidden = 0\n")
+    src = textwrap.dedent("""\
+        include "part.pxi"
+        from pkg.mod cimport helper
+        def f(int n):
+            return helper(n) + helper(1)
+    """)
+    use = tmp_path / "pkg/use.pyx"
+    use.write_text(src)
+    uri = use.as_uri()
+    notes = (tmp_path / "notes.txt").as_uri()
+
+    def at(line, character, target=uri):
+        return {"textDocument": {"uri": target}, "position": {"line": line, "character": character}}
+
+    c = Client(tmp_path)
+    try:
+        folders = [{"uri": tmp_path.as_uri(), "name": "ws"}]
+        c.send("initialize", {"processId": None, "workspaceFolders": folders, "capabilities": {}})
+        c.send("initialized", {}, request=False)
+        doc = {"uri": uri, "languageId": "cython", "version": 1, "text": src}
+        c.send("textDocument/didOpen", {"textDocument": doc}, request=False)
+
+        def names(locations):
+            return [(Path(r["uri"]).name, r["range"]["start"]["line"]) for r in locations]
+
+        assert names(c.send("textDocument/definition", at(3, 12))) == [("mod.pyx", 0)]
+        assert names(c.send("textDocument/declaration", at(3, 12))) == [("mod.pxd", 0)]
+        assert names(c.send("textDocument/definition", at(0, 10))) == [("part.pxi", 0)]
+        assert names(c.send("textDocument/definition", at(1, 9))) == [("mod.pyx", 0)]
+        assert c.send("textDocument/definition", at(2, 0)) is None
+        refs = c.send(
+            "textDocument/references", {**at(3, 12), "context": {"includeDeclaration": True}}
+        )
+        assert {("use.pyx", 1), ("use.pyx", 3)} <= set(names(refs))
+        highlights = c.send("textDocument/documentHighlight", at(3, 12))
+        assert [h["range"]["start"] for h in highlights] == [
+            {"line": 1, "character": 21},
+            {"line": 3, "character": 11},
+            {"line": 3, "character": 23},
+        ]
+        items = c.send("textDocument/completion", at(3, 13))["items"]
+        details = {i["label"]: i["detail"] for i in items}
+        assert details["f"] == "def f(int n)" and details["helper"] == "variable"
+        hidden = next(i for i in items if i["label"] == "_hidden")
+        assert hidden["sortText"] == "1_hidden"
+        found = c.send("workspace/symbol", {"query": "hlp"})
+        assert ("helper", "mod.pxd") in {
+            (s["name"], Path(s["location"]["uri"]).name) for s in found
+        }
+        symbols = c.send("textDocument/documentSymbol", {"textDocument": {"uri": uri}})
+        assert [(s["name"], s["detail"]) for s in symbols] == [("f", "def f(int n)")]
+
+        # Not a Cython file: nothing to say.
+        for method in ("definition", "declaration", "hover", "documentHighlight", "completion"):
+            assert c.send(f"textDocument/{method}", at(0, 0, notes)) is None
+        assert (
+            c.send(
+                "textDocument/references",
+                {**at(0, 0, notes), "context": {"includeDeclaration": True}},
+            )
+            is None
+        )
+        assert c.send("textDocument/semanticTokens/full", {"textDocument": {"uri": notes}}) == {
+            "data": []
+        }
+        assert c.send("textDocument/documentSymbol", {"textDocument": {"uri": notes}}) is None
+
+        c.send("textDocument/didClose", {"textDocument": {"uri": notes}}, request=False)
+        c.send("textDocument/didClose", {"textDocument": {"uri": "untitled:1"}}, request=False)
+        c.send("textDocument/didClose", {"textDocument": {"uri": uri}}, request=False)
+        while (params := c.wait(method="textDocument/publishDiagnostics"))["uri"] != uri or params[
+            "diagnostics"
+        ]:
+            pass
+    finally:
+        c.close()
+
+
+def started(root=None):
+    """A server in this process, initialized as a client would."""
+    ls = CythonServer()
+    params = T.InitializeParams(
+        capabilities=T.ClientCapabilities(),
+        root_path=str(root) if root else None,
+        initialization_options={"extraPaths": [], "lint": "yes"},
+    )
+    for _ in ls.protocol.lsp_initialize(params):  # pygls's part
+        pass
+    if root is not None:
+        initialize(ls, params)
+    return ls
+
+
+def test_server_helpers(tmp_path):
+    (tmp_path / "notes.txt").write_text("one\ntwo\n")
+    (tmp_path / "ns").mkdir()
+    ls = started(tmp_path)
+    assert ls.project.root == str(tmp_path) and ls.lint_enabled is False
+    assert ls.lines_of(str(tmp_path / "notes.txt")) == ["one", "two", ""]
+    assert ls.lines_of(str(tmp_path / "missing.pyx")) == []
+    assert ls.to_client(["x"], 5, 3) == T.Position(line=5, character=0)
+    assert ls.to_client(["x"], -1, 3) == T.Position(line=0, character=0)
+    assert ls.location(ModuleRef("missing", None), "impl") is None
+    assert (
+        ls.location(ModuleRef("ns", ModuleFiles("ns", package=str(tmp_path / "ns"))), "impl")
+        is None
+    )
+    location = ls.location(FileRef(str(tmp_path / "notes.txt")), "impl")
+    assert location.uri == (tmp_path / "notes.txt").as_uri()
+    assert ls.location("something else", "impl") is None
+
+
+def test_diagnostics_that_are_not_published(tmp_path, monkeypatch):
+    path = tmp_path / "mod.pyx"
+    path.write_text("x = 1\n")
+    ls = started()
+    assert ls.document(path.as_uri()) == (None, None)  # not initialized
+    assert ls.ready(path.as_uri()) is None
+    assert workspace_symbol(ls, T.WorkspaceSymbolParams(query="x")) == []
+    initialized(ls, T.InitializedParams())  # nothing to scan
+    ls.publish_diagnostics(path.as_uri())  # not open
+    notes = tmp_path / "notes.txt"
+    for target in (notes, path):
+        item = T.TextDocumentItem(uri=target.as_uri(), language_id="x", version=1, text="")
+        ls.workspace.put_text_document(item)
+    ls.publish_diagnostics(notes.as_uri())  # not Cython
+
+    def crash(uri):
+        raise RuntimeError("index failed")
+
+    monkeypatch.setattr(ls, "document", crash)
+    ls.publish_diagnostics(path.as_uri())
+
+
+def test_initialize_without_a_root():
+    ls = started()
+    initialize(ls, T.InitializeParams(capabilities=T.ClientCapabilities()))
+    assert ls.project.root is None
+
+
+def test_failed_workspace_scan(tmp_path, monkeypatch):
+    ls = started(tmp_path)
+
+    def crash():
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(ls.project, "scan_workspace", crash)
+    before = set(threading.enumerate())
+    initialized(ls, T.InitializedParams())
+    for thread in set(threading.enumerate()) - before:
+        thread.join(timeout=10)

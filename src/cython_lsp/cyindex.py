@@ -352,7 +352,7 @@ class _Builder:
             for name, target in node.items:
                 if name == "*":
                     self.idx.stars.append((module, level))
-                elif isinstance(target, E.NameNode):
+                else:
                     self.bind(target.name, module, level, name, target.pos, False, func)
         elif isinstance(node, (N.SingleAssignmentNode, N.CascadedAssignmentNode)):
             self.assign(node, container, func)
@@ -406,9 +406,8 @@ class _Builder:
         bracket = self.code[sym.line].find("[", sym.col + len(sym.name))
         for template in node.templates or ():
             name = template[0] if isinstance(template, tuple) else template
-            if name:
-                pos = (None, sym.line + 1, max(bracket, 0))
-                sym.add(self.make(name, "template", pos, sym), listed=False)
+            pos = (None, sym.line + 1, max(bracket, 0))
+            sym.add(self.make(name, "template", pos, sym), listed=False)
         self.visit(node.attributes, sym, None)
 
     def enum(self, node: Node, container: Symbol | None, func: Scope | None) -> None:
@@ -580,9 +579,8 @@ class _Builder:
             module = rhs.module_name.value
             top = module.split(".")[0]
             for lhs in lhs_list:
-                if isinstance(lhs, E.NameNode):
-                    bound = top if lhs.name == top else module
-                    self.bind(lhs.name, bound, rhs.level or 0, None, lhs.pos, False, func)
+                bound = top if lhs.name == top else module
+                self.bind(lhs.name, bound, rhs.level or 0, None, lhs.pos, False, func)
             return
         for lhs in lhs_list:
             if isinstance(lhs, E.NameNode):
@@ -612,18 +610,17 @@ class _Builder:
             if isinstance(e, list):
                 stack.extend(e)
             elif isinstance(e, (E.ComprehensionNode, E.GeneratorExpressionNode)):
-                if getattr(e, "loop", None) is not None:
-                    self.visit(e.loop, container, self.inner_scope(e.pos, func))
+                self.visit(e.loop, container, self.inner_scope(e.pos, func))
             elif isinstance(e, E.LambdaNode):
                 scope = self.inner_scope(e.pos, func)
                 stars = [getattr(e, "star_arg", None), getattr(e, "starstar_arg", None)]
                 args = [*(getattr(e, "args", None) or ()), *(s for s in stars if s is not None)]
                 scope.params = self.parameters(args)
                 stack.append(getattr(e, "result_expr", None))
-            elif hasattr(e, "child_attrs"):
+            else:
                 if isinstance(e, E.AssignmentExpressionNode):
                     self.targets(e.assignment.lhs, container, func)
-                stack.extend(getattr(e, attr, None) for attr in e.child_attrs)
+                stack.extend(getattr(e, attr, None) for attr in getattr(e, "child_attrs", ()))
 
     def inner_scope(self, pos: Pos, func: Scope | None) -> Scope:
         """A scope for a comprehension or lambda: the brackets around it, or

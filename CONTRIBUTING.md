@@ -39,6 +39,8 @@ The hooks run ruff, ty and a few file checks on every commit. To run them on all
   code follows. Both are short.
 - Add a test for the bug or feature in `tests/test_analysis.py`. The helpers at the top
   of that file make most cases a few lines.
+- Coverage stays at 100%, lines and branches. Check it with
+  `uv run coverage run -m pytest && uv run coverage combine && uv run coverage report`.
 - If you change how names are resolved, run `scripts/stress.py` on a real project or two
   (for example cupy, pandas or scikit-learn) and make sure nothing crashes and nothing
   resolves worse than before.

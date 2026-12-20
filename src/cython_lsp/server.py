@@ -99,9 +99,6 @@ class CythonServer(LanguageServer):
             return T.Location(uri=from_fs_path(t.path), range=span)
         if isinstance(t, ModuleRef) and t.files is not None:
             path = t.files.preferred(declaration=mode == "decl")
-            if path is None and t.files.package:
-                init = os.path.join(t.files.package, "__init__.py")
-                path = init if os.path.isfile(init) else None
         elif isinstance(t, FileRef):
             path = t.path
         else:

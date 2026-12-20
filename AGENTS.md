@@ -15,6 +15,7 @@ resolution or module lookup.
 ```sh
 uv sync                                    # dev environment in .venv
 uv run pytest                              # unit tests and a real stdio session
+uv run coverage run -m pytest && uv run coverage combine && uv run coverage report
 uv run ruff format . && uv run ruff check .
 uv run ty check                            # type check
 prek run --all-files                       # pre-commit hooks (ruff, ty, file checks)
@@ -59,6 +60,9 @@ editors/       vscode (TypeScript, .vsix) and zed (Rust/wasm, tree-sitter-cython
 ## Rules
 
 - Keep ruff clean and pytest green. Behavior changes come with a test.
+- Keep line and branch coverage at 100%: Cython's CI runs these tests to catch parser
+  changes that break the server. Tests that run `cython-tags` need Universal Ctags and
+  skip without it.
 - After changing indexing or resolution, run the stress script on a few projects. It must
   not crash, and resolution must not drop.
 - Support Python >= 3.10, Cython >= 3.0 and pygls >= 2.0. After touching parser or protocol

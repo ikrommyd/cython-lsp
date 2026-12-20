@@ -32,6 +32,7 @@ cython-tags = "cython_lsp.tags:main"
 
 [dependency-groups]
 dev = [
+    "coverage>=7.16.2",
     "pytest>=8",
     "ruff>=0.14",
     "ty>=1.5.0",
@@ -63,3 +64,13 @@ error-on-warning = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source_pkgs = ["cython_lsp"]
+branch = true
+patch = ["subprocess"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 100

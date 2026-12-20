@@ -247,8 +247,6 @@ class _CythonTagger:
 
         own, included = [], set()
         for name, pos, kind, owner, decorated in self._visit(tree.body, ""):
-            if not name:
-                continue
             if pos[0] is not source:
                 included.add((name, owner))
                 continue
