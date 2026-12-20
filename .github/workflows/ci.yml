@@ -96,6 +96,7 @@ jobs:
         run: uv run -v --locked --with "cython @ git+https://github.com/cython/cython" python -c "import Cython, Cython.Compiler.Parsing as P; print(Cython.__version__, P.__file__)"
         env:
           NO_CYTHON_COMPILE: ${{ matrix.no-compile }}
-      - run: uv run --locked --with "cython @ git+https://github.com/cython/cython" pytest
+      - name: Test
+        run: uv run --locked --with "cython @ git+https://github.com/cython/cython" pytest
         env:
           NO_CYTHON_COMPILE: ${{ matrix.no-compile }}
