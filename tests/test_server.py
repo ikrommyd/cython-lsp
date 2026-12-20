@@ -2,17 +2,23 @@
 
 import json
 import os
+import queue
 import subprocess
 import sys
 import textwrap
 import threading
 from pathlib import Path
 
+import pytest
 from lsprotocol import types as T
 
 from cython_lsp.analysis import FileRef, ModuleRef
 from cython_lsp.project import ModuleFiles
 from cython_lsp.server import CythonServer, initialize, initialized, workspace_symbol
+
+# Fail rather than hang when the server dies or a message never comes, as when a Cython
+# change breaks cython-lint and its diagnostics stay empty.
+TIMEOUT = 30
 
 
 class Client:
@@ -25,6 +31,8 @@ class Client:
             stderr=subprocess.DEVNULL,
         )
         self.next_id = 0
+        self.messages = queue.Queue()
+        threading.Thread(target=self.reader, daemon=True).start()
 
     def send(self, method, params, request=True):
         msg = {"jsonrpc": "2.0", "method": method, "params": params}
@@ -37,15 +45,23 @@ class Client:
         if request:
             return self.wait(self.next_id)
 
-    def read(self):
+    def reader(self):
         length = 0
-        while True:
-            line = self.proc.stdout.readline()
+        while line := self.proc.stdout.readline():
             if line in (b"\r\n", b"\n"):
-                break
-            if line.lower().startswith(b"content-length:"):
+                self.messages.put(json.loads(self.proc.stdout.read(length)))
+                length = 0
+            elif line.lower().startswith(b"content-length:"):
                 length = int(line.split(b":")[1])
-        return json.loads(self.proc.stdout.read(length))
+        self.messages.put(None)  # the server exited
+
+    def read(self):
+        try:
+            msg = self.messages.get(timeout=TIMEOUT)
+        except queue.Empty:
+            pytest.fail(f"no message from the server in {TIMEOUT}s")
+        assert msg is not None, "the server exited"
+        return msg
 
     def wait(self, msg_id=None, method=None):
         while True:
