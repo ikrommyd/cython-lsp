@@ -38,7 +38,8 @@ jobs:
       - name: Install Universal Ctags
         if: runner.os == 'Windows'
         run: choco install universal-ctags --yes --no-progress
-      - run: uv run --locked pytest
+      - name: Test
+        run: uv run --locked pytest
 
   oldest:
     name: Cython 3.0 and pygls 2.0
@@ -50,7 +51,8 @@ jobs:
           python-version: "3.10"
       - name: Install Universal Ctags
         run: sudo apt-get update && sudo apt-get install -y universal-ctags
-      - run: uv run --locked --with cython==3.0.12 --with pygls==2.0.0 pytest
+      - name: Test
+        run: uv run --locked --with cython==3.0.12 --with pygls==2.0.0 pytest
 
   editors:
     name: ${{ matrix.os }}, editor extensions
