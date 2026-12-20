@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 5 * * *"  # daily, to catch changes in Cython master
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -70,3 +73,28 @@ jobs:
       - name: Build the Zed extension
         working-directory: editors/zed
         run: rustup target add wasm32-wasip2 && cargo build --locked --release --target wasm32-wasip2
+
+  cython-master:
+    name: Cython master, ${{ matrix.build }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build: compiled
+            no-compile: "false"
+          - build: pure Python
+            no-compile: "true"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.15"
+          # uv would reuse a cached Cython build of the same commit, compiled or not.
+          enable-cache: false
+      - run: uv run --locked --with "cython @ git+https://github.com/cython/cython" python -c "import Cython, Cython.Compiler.Parsing as P; print(Cython.__version__, P.__file__)"
+        env:
+          NO_CYTHON_COMPILE: ${{ matrix.no-compile }}
+      - run: uv run --locked --with "cython @ git+https://github.com/cython/cython" pytest
+        env:
+          NO_CYTHON_COMPILE: ${{ matrix.no-compile }}
