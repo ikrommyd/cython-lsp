@@ -19,8 +19,8 @@ uv tool install git+https://github.com/ikrommyd/cython-lsp
 This puts `cython-lsp` on your `PATH`. It talks LSP over stdio.
 
 The server looks for cimported modules (numpy, libc, ...) in the project's `.venv`, then
-the active virtualenv or conda env, then `python3` on `PATH`. To point it somewhere else,
-use the `python` and `extraPaths` initialization options.
+the active virtualenv or conda env, then `python3` (`python` on Windows) on `PATH`. To
+point it somewhere else, use the `python` and `extraPaths` initialization options.
 
 The editor extensions below are built from a clone of this repository
 (`git clone https://github.com/ikrommyd/cython-lsp`). For development, `uv sync` sets up
