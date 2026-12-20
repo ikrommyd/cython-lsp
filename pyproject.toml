@@ -1,6 +1,6 @@
 [project]
 name = "cython-lsp"
-version = "0.1.0"
+dynamic = ["version"]
 description = "A language server for Cython, built on Cython's own parser"
 readme = "README.md"
 license = "MIT"
@@ -39,8 +39,15 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "vcs"  # from git tags: v0.1.0 builds 0.1.0, later commits a .dev version
+
+[tool.uv]
+# Rebuild the package when the commit or tags change, so its version stays current.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
 
 [tool.hatch.build.targets.sdist]
 include = ["/src", "/tests", "/README.md", "/LICENSE"]
