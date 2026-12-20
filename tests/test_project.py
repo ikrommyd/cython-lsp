@@ -5,14 +5,14 @@ import sys
 import pytest
 
 from cython_lsp import project as project_module
-from cython_lsp.project import ModuleFiles, Project, _find_builds, _interpreter, _sys_path
+from cython_lsp.project import ModuleFiles, Project, _find_builds, _interpreter, _sys_path, norm
 
 
 def write(root, files):
     for rel, text in files.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
 
 
 def git(root, *args):
@@ -35,7 +35,7 @@ def test_workspace_files_from_git(tmp_path):
     git(tmp_path, "init", "-q")
     project = Project(str(tmp_path))
     project.scan_workspace()
-    names = [os.path.relpath(f, tmp_path) for f in project.workspace_files]
+    names = [os.path.relpath(f, tmp_path).replace(os.sep, "/") for f in project.workspace_files]
     assert names == ["pkg/b.pxd", "src/lib/__init__.pxd", "pkg/a.pyx"]  # .pxd files first
     assert str(tmp_path / "src") in project.search_paths
 
@@ -109,7 +109,7 @@ def test_module_names_and_lookup(tmp_path, monkeypatch):
 
     # Every folder up to the root a package: stops at the root.
     monkeypatch.setattr(Project, "_is_package", lambda self, d: True)
-    assert project.module_name(mod)[1] == os.path.abspath(os.sep)
+    assert project.module_name(mod)[1] == os.path.splitdrive(mod)[0] + os.sep
 
 
 def test_module_files_preferred():
@@ -121,11 +121,11 @@ def test_module_files_preferred():
 
 def test_index_cache_and_open_buffers(tmp_path, monkeypatch):
     path = tmp_path / "m.pyx"
-    path.write_text("cdef int good():\n    pass\n")
+    path.write_text("cdef int good():\n    pass\n", encoding="utf-8")
     project = Project(str(tmp_path))
     good = project.index(str(path))
     assert project.index(str(path)) is good  # unchanged
-    path.write_text("\tx = 1\n  y = 2\n")  # does not parse
+    path.write_text("\tx = 1\n  y = 2\n", encoding="utf-8")  # does not parse
     os.utime(path, ns=(0, 0))
     assert project.index(str(path)) is good
     assert not project.index(str(path), fresh=True).ok
@@ -142,7 +142,7 @@ def test_index_cache_and_open_buffers(tmp_path, monkeypatch):
     assert project.index(str(tmp_path / "missing.pyx")) is None
     assert project.index(str(tmp_path / "notes.txt")) is None
     assert project.index(None) is None
-    (tmp_path / "notes.txt").write_text("")
+    (tmp_path / "notes.txt").write_text("", encoding="utf-8")
     assert project.index(str(tmp_path / "notes.txt")) is None
 
     def crash(*args):
@@ -203,10 +203,22 @@ def test_interpreter(tmp_path):
     venv = tmp_path / ".venv" / ("Scripts" if sys.platform == "win32" else "bin")
     venv.mkdir(parents=True)
     exe = venv / ("python.exe" if sys.platform == "win32" else "python")
-    exe.write_text("")
+    exe.write_text("", encoding="utf-8")
     assert _interpreter(str(tmp_path), None) == str(exe)
     assert _interpreter(None, None)
     assert _sys_path(str(tmp_path / "no-python")) == _sys_path(None)
+
+
+def test_interpreter_on_path(monkeypatch):
+    monkeypatch.setattr(project_module.shutil, "which", lambda name: f"/bin/{name}")
+    assert _interpreter(None, None) == "/bin/python3"
+    monkeypatch.setattr(project_module.sys, "platform", "win32")
+    assert _interpreter(None, None) == "/bin/python"  # Windows environments have no python3
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows drive letters")
+def test_drive_letters():
+    assert norm("c:\\x\\y.pyx") == norm("C:/x/y.pyx") == "C:\\x\\y.pyx"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")

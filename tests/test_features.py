@@ -136,7 +136,7 @@ def ws(tmp_path_factory):
     for rel, text in FILES.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(textwrap.dedent(text).lstrip("\n"))
+        path.write_text(textwrap.dedent(text).lstrip("\n"), encoding="utf-8")
     project = Project(str(root))
     project.scan_workspace()
     return project, Analyzer(project), str(root)
@@ -161,6 +161,7 @@ def go(ws, rel, needle, offset=0, mode="impl"):
             out.append(f"module:{t.name}")
             continue
         path = os.path.relpath(t.path, root) if t.path.startswith(root) else t.path
+        path = path.replace(os.sep, "/")
         out.append(path if isinstance(t, FileRef) else f"{path}:{t.line + 1}")
     return out
 
@@ -246,7 +247,8 @@ def test_hover(ws):
 
     def hover(rel, needle, offset=0):
         idx, line, col = find(ws, rel, needle, offset)
-        return analyzer.hover(idx, line, col)
+        text = analyzer.hover(idx, line, col)
+        return text and text.replace(os.sep, "/")
 
     module = "```cython\nmodule feat.base\n```\n\n`feat/base.pxd`  \n`feat/base.pyx`"
     assert hover("feat/user.pyx", "feat.base as fb", 5) == module
@@ -278,7 +280,7 @@ def test_references(ws):
     def refs(rel, needle, offset=0, **kwargs):
         idx, line, col = find(ws, rel, needle, offset)
         found = analyzer.references(idx, line, col, **kwargs)
-        return [(os.path.relpath(p, root), ln + 1, c) for p, ln, c, _ in found]
+        return [(os.path.relpath(p, root).replace(os.sep, "/"), ln + 1, c) for p, ln, c, _ in found]
 
     assert refs("feat/user.pyx", "a.speak", 2) == [
         ("feat/user.pyx", 29, 6),
@@ -351,7 +353,7 @@ def test_references(ws):
 def test_completion(ws, line, expected):
     project, analyzer, root = ws
     path = os.path.join(root, "feat/user.pyx")
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         text = f.read().replace("n = 2", line, 1)
     project.set_open(path, hash(line), text)
     try:
@@ -396,11 +398,11 @@ def test_semantic_tokens(ws):
 
 def test_included_file_sources(ws):
     project, analyzer, root = ws
-    pxi = os.path.join(root, "feat/part.pxi")
-    pyx = os.path.join(root, "feat/whole.pyx")
-    with open(pxi, "w") as f:
+    pxi = os.path.join(root, "feat", "part.pxi")
+    pyx = os.path.join(root, "feat", "whole.pyx")
+    with open(pxi, "w", encoding="utf-8") as f:
         f.write("cdef int part = 1\n")
-    with open(pyx, "w") as f:
+    with open(pyx, "w", encoding="utf-8") as f:
         f.write('include "part.pxi"\n')
     try:
         assert analyzer.module_sources(pxi) == [pyx, pxi]

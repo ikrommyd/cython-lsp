@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from lsprotocol import types as T
+from pygls.uris import from_fs_path
 
 from cython_lsp.analysis import FileRef, ModuleRef
 from cython_lsp.project import ModuleFiles
@@ -87,8 +88,8 @@ class Client:
 
 
 def test_stdio_utf16(tmp_path):
-    (tmp_path / "mod.pxd").write_text("cdef int helper(int n)\n")
-    (tmp_path / "mod.pyx").write_text("cdef int helper(int n):\n    return n\n")
+    (tmp_path / "mod.pxd").write_text("cdef int helper(int n)\n", encoding="utf-8")
+    (tmp_path / "mod.pyx").write_text("cdef int helper(int n):\n    return n\n", encoding="utf-8")
     src = textwrap.dedent("""\
         from mod cimport helper
         import os
@@ -97,7 +98,7 @@ def test_stdio_utf16(tmp_path):
             return x
     """)
     use = tmp_path / "use.pyx"
-    use.write_text(src)
+    use.write_text(src, encoding="utf-8")
     uri = use.as_uri()
 
     c = Client(tmp_path)
@@ -155,21 +156,28 @@ def test_stdio_utf16(tmp_path):
 
 def test_lint_on_open_and_save(tmp_path):
     path = tmp_path / "mod.pyx"
-    path.write_text("import os\n\ncdef int f(int x):\n    return x\n")
+    path.write_text("import os\n\ncdef int f(int x):\n    return x\n", encoding="utf-8")
     uri = path.as_uri()
     c = Client(tmp_path)
     try:
         init = {"processId": os.getpid(), "rootUri": tmp_path.as_uri(), "capabilities": {}}
         c.send("initialize", {**init, "initializationOptions": {"lint": True}})
         c.send("initialized", {}, request=False)
-        doc = {"uri": uri, "languageId": "cython", "version": 1, "text": path.read_text()}
+        doc = {
+            "uri": uri,
+            "languageId": "cython",
+            "version": 1,
+            "text": path.read_text(encoding="utf-8"),
+        }
         c.send("textDocument/didOpen", {"textDocument": doc}, request=False)
         [unused] = c.diagnostics(uri, "cython-lint")
         assert unused["message"] == "'os' imported but unused"
         assert unused["range"]["start"] == {"line": 0, "character": 7}
         assert unused["tags"] == [1]
 
-        path.write_text("import os\nimport sys\n\ncdef int f(int x):\n    return x\n")
+        path.write_text(
+            "import os\nimport sys\n\ncdef int f(int x):\n    return x\n", encoding="utf-8"
+        )
         c.send("textDocument/didSave", {"textDocument": {"uri": uri}}, request=False)
         found = c.diagnostics(uri, "cython-lint", count=2)
         assert [d["range"]["start"]["line"] for d in found] == [0, 1]
@@ -179,7 +187,7 @@ def test_lint_on_open_and_save(tmp_path):
 
 def test_unopened_documents_follow_the_disk(tmp_path):
     path = tmp_path / "mod.pyx"
-    path.write_text("cdef int first():\n    return 1\n")
+    path.write_text("cdef int first():\n    return 1\n", encoding="utf-8")
     uri = path.as_uri()
     c = Client(tmp_path)
     try:
@@ -190,7 +198,7 @@ def test_unopened_documents_follow_the_disk(tmp_path):
         c.send("initialized", {}, request=False)
         symbols = c.send("textDocument/documentSymbol", {"textDocument": {"uri": uri}})
         assert [s["name"] for s in symbols] == ["first"]
-        path.write_text("cdef int second():\n    return 2\n")
+        path.write_text("cdef int second():\n    return 2\n", encoding="utf-8")
         symbols = c.send("textDocument/documentSymbol", {"textDocument": {"uri": uri}})
         assert [s["name"] for s in symbols] == ["second"]
         # Saving a file that is not open publishes nothing.
@@ -202,10 +210,12 @@ def test_unopened_documents_follow_the_disk(tmp_path):
 
 def test_every_request(tmp_path):
     (tmp_path / "pkg").mkdir()
-    (tmp_path / "pkg/__init__.py").write_text("")
-    (tmp_path / "pkg/mod.pxd").write_text("cdef int helper(int n)\n")
-    (tmp_path / "pkg/mod.pyx").write_text("cdef int helper(int n):\n    return n\n")
-    (tmp_path / "pkg/part.pxi").write_text("cdef int _hidden = 0\n")
+    (tmp_path / "pkg/__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "pkg/mod.pxd").write_text("cdef int helper(int n)\n", encoding="utf-8")
+    (tmp_path / "pkg/mod.pyx").write_text(
+        "cdef int helper(int n):\n    return n\n", encoding="utf-8"
+    )
+    (tmp_path / "pkg/part.pxi").write_text("cdef int _hidden = 0\n", encoding="utf-8")
     src = textwrap.dedent("""\
         include "part.pxi"
         from pkg.mod cimport helper
@@ -213,7 +223,7 @@ def test_every_request(tmp_path):
             return helper(n) + helper(1)
     """)
     use = tmp_path / "pkg/use.pyx"
-    use.write_text(src)
+    use.write_text(src, encoding="utf-8")
     uri = use.as_uri()
     notes = (tmp_path / "notes.txt").as_uri()
 
@@ -300,7 +310,7 @@ def started(root=None):
 
 
 def test_server_helpers(tmp_path):
-    (tmp_path / "notes.txt").write_text("one\ntwo\n")
+    (tmp_path / "notes.txt").write_text("one\ntwo\n", encoding="utf-8")
     (tmp_path / "ns").mkdir()
     ls = started(tmp_path)
     assert ls.project.root == str(tmp_path) and ls.lint_enabled is False
@@ -314,13 +324,13 @@ def test_server_helpers(tmp_path):
         is None
     )
     location = ls.location(FileRef(str(tmp_path / "notes.txt")), "impl")
-    assert location.uri == (tmp_path / "notes.txt").as_uri()
+    assert location.uri == from_fs_path(str(tmp_path / "notes.txt"))
     assert ls.location("something else", "impl") is None
 
 
 def test_diagnostics_that_are_not_published(tmp_path, monkeypatch):
     path = tmp_path / "mod.pyx"
-    path.write_text("x = 1\n")
+    path.write_text("x = 1\n", encoding="utf-8")
     ls = started()
     assert ls.document(path.as_uri()) == (None, None)  # not initialized
     assert ls.ready(path.as_uri()) is None

@@ -5,10 +5,13 @@ from cython_lsp.lint import lint
 
 
 def test_lint_reports_issues_with_project_settings(tmp_path):
-    (tmp_path / "pyproject.toml").write_text("[tool.cython-lint]\nmax-line-length = 30\n")
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.cython-lint]\nmax-line-length = 30\n", encoding="utf-8"
+    )
     path = tmp_path / "mod.pyx"
     path.write_text(
-        "import os\n\ncdef int long_function_name(int argument):\n    return argument\n"
+        "import os\n\ncdef int long_function_name(int argument):\n    return argument\n",
+        encoding="utf-8",
     )
     issues = {(i.line, i.col, i.code): i for i in lint(str(path))}
     assert issues[(0, 7, None)].message == "'os' imported but unused"

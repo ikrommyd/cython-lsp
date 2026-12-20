@@ -38,7 +38,9 @@ _NEVER_BUILDS = frozenset({"node_modules", "__pycache__", "venv", "site-packages
 
 
 def norm(path: str) -> str:
-    return os.path.normpath(os.path.abspath(path))
+    # pygls writes drive letters as c:, Python as C:, so one file could have two paths.
+    drive, rest = os.path.splitdrive(os.path.normpath(os.path.abspath(path)))
+    return drive[:2].upper() + drive[2:] + rest
 
 
 def _source(base: str, ext: str) -> str | None:
@@ -61,10 +63,12 @@ def _build_source(folder: str, dirs: list[str], files: list[str]) -> str | None:
     """The source folder of a meson or CMake build folder."""
     try:
         if "meson-info" in dirs:
-            with open(os.path.join(folder, "meson-info", "meson-info.json")) as f:
+            with open(os.path.join(folder, "meson-info", "meson-info.json"), encoding="utf-8") as f:
                 return json.load(f)["directories"]["source"]
         if "CMakeCache.txt" in files:
-            with open(os.path.join(folder, "CMakeCache.txt"), errors="replace") as f:
+            with open(
+                os.path.join(folder, "CMakeCache.txt"), encoding="utf-8", errors="replace"
+            ) as f:
                 for line in f:
                     if line.startswith("CMAKE_HOME_DIRECTORY:"):
                         return line.split("=", 1)[1].strip()
@@ -102,6 +106,7 @@ def _git_files(root: str, patterns: tuple[str, ...]) -> list[str] | None:
             ["git", "ls-files", "-z", "-co", "--exclude-standard", "--", *patterns],
             cwd=root,
             capture_output=True,
+            stdin=subprocess.DEVNULL,
             check=True,
             timeout=30,
         ).stdout
@@ -118,7 +123,9 @@ def _interpreter(root: str | None, python: str | None) -> str | None:
         bin_dir, exe = ("Scripts", "python.exe") if sys.platform == "win32" else ("bin", "python")
         if os.path.isfile(venv := os.path.join(root, ".venv", bin_dir, exe)):
             return venv
-    return shutil.which("python3") or shutil.which("python")
+    # Windows environments have no python3, and its python3 may be the Microsoft Store's.
+    names = ("python", "python3") if sys.platform == "win32" else ("python3", "python")
+    return shutil.which(names[0]) or shutil.which(names[1])
 
 
 def _sys_path(python: str | None) -> list[str]:
@@ -127,6 +134,7 @@ def _sys_path(python: str | None) -> list[str]:
             out = subprocess.run(
                 [python, "-c", "import json, sys; print(json.dumps(sys.path))"],
                 capture_output=True,
+                stdin=subprocess.DEVNULL,
                 text=True,
                 timeout=10,
                 check=True,

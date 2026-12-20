@@ -181,10 +181,10 @@ def env(tmp_path_factory):
     for rel, text in FILES.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(textwrap.dedent(text).lstrip("\n"))
+        path.write_text(textwrap.dedent(text).lstrip("\n"), encoding="utf-8")
     info = {"directories": {"source": str(root), "build": str(root / "build/cp312")}}
     (root / "build/cp312/meson-info").mkdir()
-    (root / "build/cp312/meson-info/meson-info.json").write_text(json.dumps(info))
+    (root / "build/cp312/meson-info/meson-info.json").write_text(json.dumps(info), encoding="utf-8")
     project = Project(str(root), extra_paths=[str(root / "vendor")])
     project.scan_workspace()
     return project, Analyzer(project), str(root)
@@ -414,9 +414,13 @@ def test_byte_order_mark(env):
 
 
 def test_includes_that_include_each_other(tmp_path):
-    (tmp_path / "a.pxi").write_text('include "b.pxi"\ncdef int fa():\n    return 1\n')
-    (tmp_path / "b.pxi").write_text('include "a.pxi"\ncdef int fb():\n    return fa()\n')
-    (tmp_path / "self.pxi").write_text('include "self.pxi"\nx = 1\n')
+    (tmp_path / "a.pxi").write_text(
+        'include "b.pxi"\ncdef int fa():\n    return 1\n', encoding="utf-8"
+    )
+    (tmp_path / "b.pxi").write_text(
+        'include "a.pxi"\ncdef int fb():\n    return fa()\n', encoding="utf-8"
+    )
+    (tmp_path / "self.pxi").write_text('include "self.pxi"\nx = 1\n', encoding="utf-8")
     project = Project(str(tmp_path))
     project.scan_workspace()
     analyzer = Analyzer(project)
@@ -428,7 +432,7 @@ def test_includes_that_include_each_other(tmp_path):
 
 def test_deleted_file_is_forgotten(tmp_path):
     path = tmp_path / "gone.pyx"
-    path.write_text("cdef int gone_fn():\n    return 1\n")
+    path.write_text("cdef int gone_fn():\n    return 1\n", encoding="utf-8")
     project = Project(str(tmp_path))
     project.scan_workspace()
     assert "gone_fn" in project.names()

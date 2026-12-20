@@ -33,7 +33,9 @@ def lint(path: str) -> list[LintIssue]:
     """The issues cython-lint finds in ``path``, with 0-based positions.
 
     cython-lint reads the project's [tool.cython-lint] settings itself, and
-    runs pycodestyle by name, so this environment's scripts go first on PATH.
+    runs pycodestyle by name, so this environment's scripts go first on PATH. Its stdin
+    is not the server's: on Windows, a child that inherits the pipe the server reads
+    from can block until the client sends something.
     """
     scripts = os.path.dirname(sys.executable)
     env = {**os.environ, "PATH": os.pathsep.join([scripts, os.environ.get("PATH", "")])}
@@ -41,6 +43,7 @@ def lint(path: str) -> list[LintIssue]:
         result = subprocess.run(
             [sys.executable, "-m", "cython_lint.cython_lint", path],
             capture_output=True,
+            stdin=subprocess.DEVNULL,
             text=True,
             timeout=TIMEOUT_SECONDS,
             env=env,
