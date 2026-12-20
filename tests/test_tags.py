@@ -67,11 +67,11 @@ def tag_files(root, files):
     for rel, text in files.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(textwrap.dedent(text).lstrip("\n"))
+        path.write_text(textwrap.dedent(text).lstrip("\n"), encoding="utf-8")
 
 
 def read_tags(path):
-    lines = path.read_text().splitlines()
+    lines = path.read_text(encoding="utf-8").splitlines()
     assert lines[0].startswith("!_TAG_FILE_FORMAT")
     return [tuple(line.split("\t")[:2]) for line in lines if not line.startswith("!_")]
 
@@ -141,16 +141,19 @@ def test_no_ctags(monkeypatch):
 
 @needs_ctags
 def test_tags_prefer_implementation(tmp_path, monkeypatch):
-    (tmp_path / "mod.pxd").write_text("cdef int f(int x)\n\ncdef class A:\n    cdef int y\n")
+    (tmp_path / "mod.pxd").write_text(
+        "cdef int f(int x)\n\ncdef class A:\n    cdef int y\n", encoding="utf-8"
+    )
     (tmp_path / "mod.pyx").write_text(
         "IF UNAME_SYSNAME == 'Linux':\n"
         "    cdef int f(int x):\n"
         "        return x\n\n"
         "cdef class A:\n"
         "    def get(self):\n"
-        "        return self.y\n"
+        "        return self.y\n",
+        encoding="utf-8",
     )
-    (tmp_path / "helper.c").write_text("int helper(void) { return 0; }\n")
+    (tmp_path / "helper.c").write_text("int helper(void) { return 0; }\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     main(["-o", str(tmp_path / "tags")])
     tags = set(read_tags(tmp_path / "tags"))
@@ -191,7 +194,7 @@ def test_tags_of_a_git_repository(tmp_path, monkeypatch):
 
 @needs_ctags
 def test_ctags_failure(tmp_path, monkeypatch):
-    (tmp_path / "a.c").write_text("int a;\n")
+    (tmp_path / "a.c").write_text("int a;\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(tags_module, "CTAGS_ARGS", ["--no-such-option", *tags_module.CTAGS_ARGS])
     with pytest.raises(SystemExit, match="ctags exited with"):

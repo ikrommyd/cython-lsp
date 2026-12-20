@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.10", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@v7
@@ -32,6 +32,9 @@ jobs:
       - name: Install Universal Ctags
         if: runner.os == 'macOS'
         run: brew install universal-ctags
+      - name: Install Universal Ctags
+        if: runner.os == 'Windows'
+        run: choco install universal-ctags --yes --no-progress
       - run: uv run --locked pytest
 
   oldest:
