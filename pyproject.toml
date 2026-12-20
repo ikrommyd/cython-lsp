@@ -50,7 +50,7 @@ source = "vcs"  # from git tags: v0.1.0 builds 0.1.0, later commits a .dev versi
 cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
 
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/tests", "/README.md", "/LICENSE"]
+include = ["/src", "/tests", "/editors", "/README.md", "/LICENSE"]
 
 [tool.ruff]
 line-length = 100
