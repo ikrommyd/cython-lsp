@@ -52,7 +52,7 @@ jobs:
       - name: Install Universal Ctags
         run: sudo apt-get update && sudo apt-get install -y universal-ctags
       - name: Test
-        run: uv run --locked --with cython==3.0.12 --with pygls==2.0.0 pytest
+        run: uv run --locked --with cython==3.0.0 --with pygls==2.0.0 pytest
 
   editors:
     name: ${{ matrix.os }}, editor extensions
