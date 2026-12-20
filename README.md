@@ -13,7 +13,7 @@ as shown for each editor below. cython-lint reads `[tool.cython-lint]` from your
 ## Install
 
 ```sh
-uv tool install git+https://github.com/ikrommyd/cython-lsp
+uv tool install cython-lsp
 ```
 
 This puts `cython-lsp` on your `PATH`. It talks LSP over stdio.
