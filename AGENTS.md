@@ -66,7 +66,7 @@ editors/       vscode (TypeScript, .vsix) and zed (Rust/wasm, tree-sitter-cython
 - After changing indexing or resolution, run the stress script on a few projects. It must
   not crash, and resolution must not drop.
 - Support Python >= 3.10, Cython >= 3.0 and pygls >= 2.0. After touching parser or protocol
-  code, also run `uv run --with cython==3.0.12 --with pygls==2.0.0 pytest`.
+  code, also run `uv run --with cython==3.0.0 --with pygls==2.0.0 pytest`.
 - Cython renames node classes between versions, so look them up with `getattr` (see
   `_DECLARATOR_WRAPPERS` in `cyindex.py`).
 - Cython's parser has global state: only parse through `CythonIndexer`, which holds a lock.
